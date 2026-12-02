@@ -1,0 +1,192 @@
+device: cpu
+
+==========================================================================================
+1. Data, split and preprocessing   [15:43:17]
+==========================================================================================
+LH maps (15000, 256, 256), params (1000, 6) (only Omega_m and sigma_8 matter for N-body)
+split OK: 12000 train / 1500 val / 1500 test maps, every simulation in exactly one set
+log10(map) mean 9.066, std 0.497
+prepared CNN inputs (12000, 1, 128, 128) etc. in 36s
+
+==========================================================================================
+2. CNN on the full-resolution maps   [15:43:56]
+==========================================================================================
+  training cosmo_cnn_best.pt: 761,436 parameters, 10 epochs
+  epoch  1 | train -0.237 | val -0.636 | 191s  *best
+  epoch  2 | train -1.038 | val -0.884 | 194s  *best
+  epoch  3 | train -1.322 | val -1.192 | 188s  *best
+  epoch  4 | train -1.465 | val -1.139 | 89s
+  epoch  5 | train -1.536 | val -1.793 | 123s  *best
+  epoch  6 | train -1.632 | val -1.833 | 184s  *best
+  epoch  7 | train -1.713 | val -1.873 | 185s  *best
+  epoch  8 | train -1.780 | val -1.969 | 143s  *best
+  epoch  9 | train -1.814 | val -2.051 | 187s  *best
+  epoch 10 | train -1.824 | val -2.046 | 176s
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\training_curve.png
+Test set (100 held-out simulations):
+  Omega_m: RMSE 0.0296 | mean rel. error 7.8% | R^2 0.935 | truth within 1 sigma: 88% | RMSE of 15-map average 0.0188
+  sigma_8: RMSE 0.0302 | mean rel. error 2.8% | R^2 0.936 | truth within 1 sigma: 88% | RMSE of 15-map average 0.0189
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\pred_vs_true.png
+CV set (27 simulations at Omega_m=0.3, sigma_8=0.8):
+  Omega_m: truth 0.300 | mean prediction 0.3160 | scatter between maps 0.0305 | mean predicted sigma 0.0433
+  sigma_8: truth 0.800 | mean prediction 0.8006 | scatter between maps 0.0300 | mean predicted sigma 0.0436
+
+==========================================================================================
+3. Power-spectrum baseline   [16:11:47]
+==========================================================================================
+  loaded pk_features.npz
+  25 k-bins from 0.27 to 14.8 h/Mpc
+  correlation of log10(mean map density) with Omega_m: 0.7459
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\power_spectrum.png
+  trained MLPs: P(k) only
+  trained MLPs: P(k) + mean density
+
+  test set, all scales   |  RMSE Om  RMSE s8 | 1σ cover Om   s8
+  CNN                    |   0.0296   0.0302 |         88%  88%
+  P(k) only              |   0.1033   0.0918 |         61%  63%
+  P(k) + mean density    |   0.0616   0.0853 |         65%  65%
+
+==========================================================================================
+4. Baseline sanity check: is the P(k) MLP as good as P(k) can be?   [16:17:27]
+==========================================================================================
+   k_max | features             |   MLP (150 ep) |   MLP (500 ep) |   linear ridge | quadratic ridge
+     1.0 | P(k) only            | 0.1086  0.1088 |      -       - | 0.1092  0.1094 | 0.1079   0.1089
+     2.0 | P(k) only            | 0.1055  0.1069 |      -       - | 0.1080  0.1089 | 0.1050   0.1081
+     4.0 | P(k) only            | 0.1063  0.1059 |      -       - | 0.1078  0.1079 | 0.1046   0.1060
+     8.0 | P(k) only            | 0.1047  0.0992 |      -       - | 0.1074  0.1021 | 0.1043   0.1008
+    16.1 | P(k) only            | 0.1033  0.0918 | 0.1033  0.0918 | 0.1058  0.0957 | 0.1019   0.0932
+     1.0 | P(k) + mean density  | 0.0722  0.1031 |      -       - | 0.0757  0.1057 | 0.0742   0.1039
+     2.0 | P(k) + mean density  | 0.0724  0.1002 |      -       - | 0.0756  0.1043 | 0.0737   0.1013
+     4.0 | P(k) + mean density  | 0.0718  0.0985 |      -       - | 0.0756  0.1030 | 0.0733   0.0987
+     8.0 | P(k) + mean density  | 0.0693  0.0928 |      -       - | 0.0739  0.0982 | 0.0712   0.0931
+    16.1 | P(k) + mean density  | 0.0616  0.0853 | 0.0616  0.0853 | 0.0658  0.0932 | 0.0629   0.0867
+
+==========================================================================================
+5. Scale-cutoff test, log-density filter (one CNN per cutoff)   [16:22:51]
+==========================================================================================
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\scales.png
+CNN with log-density k_max = 2 h/Mpc
+  loaded cosmo_cnn_kmax2.pt (delete it to retrain)
+  test RMSE  Om 0.0582  s8 0.0691
+CNN with log-density k_max = 4 h/Mpc
+  loaded cosmo_cnn_kmax4.pt (delete it to retrain)
+  test RMSE  Om 0.0471  s8 0.0551
+CNN with log-density k_max = 8 h/Mpc
+  loaded cosmo_cnn_kmax8.pt (delete it to retrain)
+  test RMSE  Om 0.0398  s8 0.0394
+
+==========================================================================================
+6. Scale-cutoff test, linear-density filter (one CNN per cutoff)   [16:23:17]
+==========================================================================================
+CNN with linear-density Gaussian filter, k_max = 2 h/Mpc (R = 1.00 Mpc/h)
+  0.0000% of pixels clipped (should be ~0)
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\filter_comparison.png
+  loaded cosmo_cnn_gausskmax2.pt (delete it to retrain)
+  test RMSE  Om 0.0617  s8 0.0626   (log-filter CNN: Om 0.0582  s8 0.0691)
+CNN with linear-density Gaussian filter, k_max = 4 h/Mpc (R = 0.50 Mpc/h)
+  0.0000% of pixels clipped (should be ~0)
+  loaded cosmo_cnn_gausskmax4.pt (delete it to retrain)
+  test RMSE  Om 0.0507  s8 0.0479   (log-filter CNN: Om 0.0471  s8 0.0551)
+CNN with linear-density Gaussian filter, k_max = 8 h/Mpc (R = 0.25 Mpc/h)
+  0.0000% of pixels clipped (should be ~0)
+  loaded cosmo_cnn_gausskmax8.pt (delete it to retrain)
+  test RMSE  Om 0.0436  s8 0.0345   (log-filter CNN: Om 0.0398  s8 0.0394)
+
+==========================================================================================
+7. Fisher forecast: the best error any method using these P(k) features could reach   [16:32:42]
+==========================================================================================
+----- P(k) only (all scales) -----
+Fisher forecast, single map at the fiducial cosmology:
+  Fisher sigma (CV covariance)           Om 0.5886   s8 0.4125
+  Fisher sigma (LH-near-fid covariance)  Om 0.6147   s8 0.4195
+  Fisher sigma (cubic derivative fit)    Om 0.5015   s8 0.2674
+  expected RMSE (with prior)             Om 0.1046   s8 0.0930
+  optimal-estimator scatter at fiducial  Om 0.0359   s8 0.0487
+Regressors:           LH test RMSE        |   CV scatter        |   CV bias
+  linear ridge      Om 0.1058 s8 0.0957 | Om 0.0343 s8 0.0508 | Om +0.0115 s8 +0.0114
+  quadratic ridge   Om 0.1019 s8 0.0932 | Om 0.0323 s8 0.0502 | Om +0.0187 s8 +0.0145
+  MLP (150 ep)      Om 0.1033 s8 0.0918 | Om 0.0340 s8 0.0527 | Om +0.0062 s8 +0.0134
+----- P(k) + mean density (all scales) -----
+Fisher forecast, single map at the fiducial cosmology:
+  Fisher sigma (CV covariance)           Om 0.0868   s8 0.1426
+  Fisher sigma (LH-near-fid covariance)  Om 0.0848   s8 0.1347
+  Fisher sigma (cubic derivative fit)    Om 0.0968   s8 0.1419
+  expected RMSE (with prior)             Om 0.0683   s8 0.0892
+  optimal-estimator scatter at fiducial  Om 0.0545   s8 0.0561
+Regressors:           LH test RMSE        |   CV scatter        |   CV bias
+  linear ridge      Om 0.0658 s8 0.0932 | Om 0.0548 s8 0.0567 | Om +0.0123 s8 +0.0111
+  quadratic ridge   Om 0.0629 s8 0.0867 | Om 0.0504 s8 0.0546 | Om +0.0141 s8 +0.0074
+  MLP (150 ep)      Om 0.0616 s8 0.0853 | Om 0.0566 s8 0.0623 | Om +0.0150 s8 +0.0049
+Compare: LH test RMSE <-> 'expected RMSE (with prior)';  CV scatter <-> 'optimal-estimator scatter at fiducial'
+
+==========================================================================================
+8. Bootstrap error bars   [16:34:27]
+==========================================================================================
+  model                   k_max |  RMSE Om ± boot    |  RMSE s8 ± boot
+  CNN                       2.0 | 0.0582 ± 0.0019   | 0.0691 ± 0.0020
+  CNN                       4.0 | 0.0471 ± 0.0016   | 0.0551 ± 0.0018
+  CNN                       8.0 | 0.0398 ± 0.0014   | 0.0394 ± 0.0015
+  CNN                      16.1 | 0.0296 ± 0.0012   | 0.0302 ± 0.0012
+  P(k) only                 1.0 | 0.1086 ± 0.0040   | 0.1088 ± 0.0043
+  P(k) only                 2.0 | 0.1055 ± 0.0039   | 0.1069 ± 0.0042
+  P(k) only                 4.0 | 0.1063 ± 0.0041   | 0.1059 ± 0.0040
+  P(k) only                 8.0 | 0.1047 ± 0.0038   | 0.0992 ± 0.0038
+  P(k) only                16.1 | 0.1033 ± 0.0039   | 0.0918 ± 0.0036
+  P(k) + mean density       1.0 | 0.0722 ± 0.0023   | 0.1031 ± 0.0037
+  P(k) + mean density       2.0 | 0.0724 ± 0.0023   | 0.1002 ± 0.0034
+  P(k) + mean density       4.0 | 0.0718 ± 0.0022   | 0.0985 ± 0.0034
+  P(k) + mean density       8.0 | 0.0693 ± 0.0019   | 0.0928 ± 0.0032
+  P(k) + mean density      16.1 | 0.0616 ± 0.0017   | 0.0853 ± 0.0027
+  CNN (linear filter)       2.0 | 0.0617 ± 0.0020   | 0.0626 ± 0.0023
+  CNN (linear filter)       4.0 | 0.0507 ± 0.0019   | 0.0479 ± 0.0020
+  CNN (linear filter)       8.0 | 0.0436 ± 0.0016   | 0.0345 ± 0.0013
+  CNN (linear filter)      16.1 | 0.0296 ± 0.0012   | 0.0302 ± 0.0012
+
+  linear-filter minus log-filter CNN RMSE (negative = linear filter better), ± paired bootstrap std
+    k_max 2:  Om +0.0036 ± 0.0011 (3.2 sigma)   s8 -0.0065 ± 0.0013 (5.0 sigma)
+    k_max 4:  Om +0.0036 ± 0.0008 (4.5 sigma)   s8 -0.0072 ± 0.0012 (6.2 sigma)
+    k_max 8:  Om +0.0038 ± 0.0007 (5.3 sigma)   s8 -0.0049 ± 0.0006 (8.7 sigma)
+
+==========================================================================================
+Final scale-cutoff plot   [16:34:29]
+==========================================================================================
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\scale_comparison.png
+
+==========================================================================================
+9. Baryon test: N-body-trained models on hydrodynamic maps of the same test universes   [16:34:30]
+==========================================================================================
+  mean density, hydro (converted units) / N-body: median 1.0002, range 0.9876 to 1.0160
+  log-filter CNNs done
+  linear-filter CNNs done
+  P(k) models done
+
+  model                  k_max |     RMSE N-body |      RMSE hydro |  shift Om (hydro - N-body) |  shift s8 (hydro - N-body)
+  CNN                      2.0 | 0.0582  0.0691 | 0.0636  0.0726 | +0.0129 ± 0.0011 (11.9σ) | +0.0067 ± 0.0011 ( 5.9σ)
+  CNN                      4.0 | 0.0471  0.0551 | 0.0520  0.0683 | +0.0124 ± 0.0010 (12.0σ) | -0.0139 ± 0.0016 ( 8.5σ)
+  CNN                      8.0 | 0.0398  0.0394 | 0.0484  0.0830 | +0.0131 ± 0.0017 ( 8.0σ) | -0.0489 ± 0.0029 (16.7σ)
+  CNN                     16.1 | 0.0296  0.0302 | 0.0590  0.1114 | +0.0355 ± 0.0023 (15.3σ) | -0.0876 ± 0.0042 (20.9σ)
+  CNN (linear filter)      2.0 | 0.0617  0.0626 | 0.0608  0.0750 | -0.0026 ± 0.0004 ( 6.1σ) | -0.0177 ± 0.0013 (13.9σ)
+  CNN (linear filter)      4.0 | 0.0507  0.0479 | 0.0515  0.0827 | +0.0005 ± 0.0009 ( 0.5σ) | -0.0384 ± 0.0023 (16.4σ)
+  CNN (linear filter)      8.0 | 0.0436  0.0345 | 0.0463  0.0824 | +0.0016 ± 0.0015 ( 1.1σ) | -0.0545 ± 0.0032 (17.1σ)
+  CNN (linear filter)     16.1 | 0.0296  0.0302 | 0.0590  0.1114 | +0.0355 ± 0.0023 (15.3σ) | -0.0876 ± 0.0042 (20.9σ)
+  P(k) + mean density      1.0 | 0.0722  0.1031 | 0.0720  0.1037 | -0.0003 ± 0.0000 ( 8.0σ) | -0.0022 ± 0.0002 ( 9.8σ)
+  P(k) + mean density      2.0 | 0.0724  0.1002 | 0.0720  0.1020 | -0.0012 ± 0.0001 ( 8.2σ) | -0.0069 ± 0.0006 (10.8σ)
+  P(k) + mean density      4.0 | 0.0718  0.0985 | 0.0727  0.1028 | +0.0018 ± 0.0003 ( 5.9σ) | -0.0157 ± 0.0010 (15.0σ)
+  P(k) + mean density      8.0 | 0.0693  0.0928 | 0.0718  0.1058 | -0.0009 ± 0.0010 ( 0.9σ) | -0.0333 ± 0.0016 (20.5σ)
+  P(k) + mean density     16.1 | 0.0616  0.0853 | 0.0660  0.1093 | -0.0114 ± 0.0013 ( 8.6σ) | -0.0536 ± 0.0029 (18.2σ)
+  P(k) only                1.0 | 0.1086  0.1088 | 0.1077  0.1094 | -0.0019 ± 0.0002 ( 9.8σ) | -0.0015 ± 0.0002 ( 9.1σ)
+  P(k) only                2.0 | 0.1055  0.1069 | 0.1033  0.1085 | -0.0059 ± 0.0006 ( 9.6σ) | -0.0043 ± 0.0004 (10.6σ)
+  P(k) only                4.0 | 0.1063  0.1059 | 0.1042  0.1092 | -0.0064 ± 0.0008 ( 8.4σ) | -0.0095 ± 0.0007 (12.7σ)
+  P(k) only                8.0 | 0.1047  0.0992 | 0.1013  0.1084 | -0.0119 ± 0.0010 (12.1σ) | -0.0287 ± 0.0017 (16.7σ)
+  P(k) only               16.1 | 0.1033  0.0918 | 0.1017  0.1107 | -0.0143 ± 0.0016 ( 9.1σ) | -0.0425 ± 0.0025 (16.8σ)
+
+  Full-resolution CNN: correlation of the shift with log10(feedback parameter), 100 test universes
+  (with 100 universes, |r| above ~0.2 is about 2σ; above ~0.3 is clearly real)
+    shift in Omega_m : A_SN1 r = +0.10   A_AGN1 r = +0.03   A_SN2 r = +0.13   A_AGN2 r = -0.13
+    shift in sigma_8 : A_SN1 r = +0.10   A_AGN1 r = +0.01   A_SN2 r = +0.10   A_AGN2 r = -0.08
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\hydro_pred_vs_true.png
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\hydro_shift_vs_kmax.png
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\hydro_rmse_vs_kmax.png
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\hydro_shift_vs_feedback.png
+
+Done in 53.1 minutes.
