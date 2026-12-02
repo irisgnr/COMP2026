@@ -8,7 +8,7 @@ Wildtype worms data from:
 https://zenodo.org/records/1031222, https://zenodo.org/records/1014381, https://zenodo.org/records/1022286, https://zenodo.org/records/1007437, https://zenodo.org/records/1006406
 
 unc-4 mutant:
-https://zenodo.org/records/1018964, https://zenodo.org/records/1003537, https://zenodo.org/records/1033763
+https://zenodo.org/records/1018964, https://zenodo.org/records/1003537, https://zenodo.org/records/1033763, https://zenodo.org/records/1023621, https://zenodo.org/records/1023734
 
 Eigenworm analysis of C. elegans posture from OpenWorm .wcon.zip files.
 
@@ -88,10 +88,21 @@ def _offsets(chunk, key, n_t):
     return [0.0 if o is None else o] * n_t
 
 
+def _per_frame(chunk, key, n_t):
+    """WCON per-worm annotation (e.g. head, ventral): scalar, per-frame list, or absent."""
+    v = chunk.get(key)
+    return list(v) if isinstance(v, list) else [v] * n_t
+
+
 def load_tracks(wcon):
     """
-    Return {worm_id: (t, frames)} where frames is a list of (x, y) arrays,
-    or None for frames with no skeleton. WCON data may be split into chunks.
+    Return {worm_id: (t, frames, ventral_sign)}.
+      frames: list of (x, y) arrays, always ordered head -> tail (WCON
+              "head": "L" = first point is the head, "R" = last point; frames
+              with an unknown head "?" are dropped, since both posture and
+              direction depend on it). None for frames with no skeleton.
+      ventral_sign: per frame +1 ("CW"), -1 ("CCW"), NaN if not given.
+    WCON data may be split into chunks.
     """
     data = wcon["data"]
     if isinstance(data, dict):
@@ -107,21 +118,55 @@ def load_tracks(wcon):
         ys = _as_frames(chunk["y"], n_t)
         ox = _offsets(chunk, "ox", n_t)
         oy = _offsets(chunk, "oy", n_t)
+        heads = _per_frame(chunk, "head", n_t)
+        ventrals = _per_frame(chunk, "ventral", n_t)
         for i in range(n_t):
             xi, yi = xs[i], ys[i]
-            if xi is None or yi is None or len(xi) == 0:
+            head = "L" if heads[i] is None else str(heads[i]).upper()
+            if xi is None or yi is None or len(xi) == 0 or head not in ("L", "R"):
                 pts = None
             else:
                 x = np.array([np.nan if v is None else v for v in xi], float) + ox[i]
                 y = np.array([np.nan if v is None else v for v in yi], float) + oy[i]
-                pts = (x, y)
-            raw.setdefault(wid, []).append((t[i], pts))
+                pts = (x[::-1], y[::-1]) if head == "R" else (x, y)
+            v = str(ventrals[i]).upper()
+            vs = 1.0 if v == "CW" else -1.0 if v == "CCW" else np.nan
+            raw.setdefault(wid, []).append((t[i], pts, vs))
 
     tracks = {}
     for wid, rows in raw.items():
         rows.sort(key=lambda r: r[0])
-        tracks[wid] = (np.array([r[0] for r in rows]), [r[1] for r in rows])
+        tracks[wid] = (np.array([r[0] for r in rows]), [r[1] for r in rows],
+                       np.array([r[2] for r in rows]))
     return tracks
+
+
+def track_kinematics(frames):
+    """
+    Per-frame body position and orientation from the raw (head-first) skeleton:
+      centroid  (n, 2)  mean of the skeleton points (same units as x, y)
+      head_dir  (n, 2)  unit vector from the centroid to the mean of the
+                        front sixth of the body (which way the head points)
+      length    (n,)    skeleton arc length
+    NaN for frames without a complete skeleton.
+    """
+    n = len(frames)
+    cen = np.full((n, 2), np.nan)
+    hd = np.full((n, 2), np.nan)
+    length = np.full(n, np.nan)
+    for k, f in enumerate(frames):
+        if f is None:
+            continue
+        x, y = f
+        if len(x) < 6 or not (np.isfinite(x).all() and np.isfinite(y).all()):
+            continue
+        m = max(1, len(x) // 6)
+        cen[k] = x.mean(), y.mean()
+        hd[k] = x[:m].mean() - cen[k, 0], y[:m].mean() - cen[k, 1]
+        length[k] = np.hypot(np.diff(x), np.diff(y)).sum()
+    norm = np.hypot(hd[:, 0], hd[:, 1])
+    hd /= np.where(norm > 0, norm, np.nan)[:, None]
+    return cen, hd, length
 
 
 # ---------------------------------------------------------------- posture
@@ -283,6 +328,38 @@ def collect_files(inputs):
     return sorted(set(files))
 
 
+def load_angles(files, n_points, verbose=True, kinematics=False):
+    """
+    Load every worm in `files` -> list of (label, t, angles[frames, n_points-1]),
+    or (label, t, angles, (centroid, head_dir, length)) if kinematics=True.
+    """
+    all_tracks = []
+    for path in files:
+        wcon = read_wcon(path)
+        meta_ventral = find_key(wcon.get("metadata", {}), "ventral_side")
+        for wid, (t, frames, vsign) in load_tracks(wcon).items():
+            # Make the sign convention consistent across worms: a bend toward
+            # the ventral side should have the same sign for every animal.
+            # Per-worm "ventral" (CW/CCW) wins; metadata ventral_side is the fallback.
+            fallback = -1.0 if str(meta_ventral).lower().startswith(("anti", "ccw")) else 1.0
+            unknown = np.isnan(vsign)
+            vsign = np.where(unknown, fallback, vsign)
+            ang = vsign[:, None] * track_to_angles(frames, n_points)
+            if verbose:
+                n_ok = np.isfinite(ang).all(axis=1).sum()
+                vtxt = ("CW" if vsign[0] > 0 else "CCW") if len(set(vsign)) == 1 else "mixed"
+                note = (" (ventral side not annotated - assumed)"
+                        if unknown.all() and meta_ventral is None else "")
+                print(f"{os.path.basename(path)} [worm {wid}]: "
+                      f"{n_ok}/{len(ang)} frames with full skeletons "
+                      f"(ventral={vtxt}{note})")
+            row = (f"{os.path.basename(path)}:{wid}", t, ang)
+            if kinematics:
+                row += (track_kinematics(frames),)
+            all_tracks.append(row)
+    return all_tracks
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -303,23 +380,7 @@ def main():
         raise SystemExit("No WCON files found.")
     os.makedirs(args.out, exist_ok=True)
 
-    all_tracks = []  # (label, t, angles)
-    for path in files:
-        wcon = read_wcon(path)
-        ventral = find_key(wcon.get("metadata", {}), "ventral_side")
-        # Make the sign convention consistent across worms: a bend toward the
-        # ventral side should have the same sign for every animal.
-        sign = -1.0 if str(ventral).lower().startswith("anti") else 1.0
-        if ventral is None:
-            print(f"  note: no ventral_side in metadata for {os.path.basename(path)}; "
-                  "check the Zenodo record and flip manually if needed")
-        for wid, (t, frames) in load_tracks(wcon).items():
-            ang = sign * track_to_angles(frames, args.n_points)
-            n_ok = np.isfinite(ang).all(axis=1).sum()
-            print(f"{os.path.basename(path)} [worm {wid}]: "
-                  f"{n_ok}/{len(ang)} frames with full skeletons "
-                  f"(ventral_side={ventral})")
-            all_tracks.append((f"{os.path.basename(path)}:{wid}", t, ang))
+    all_tracks = load_angles(files, args.n_points)  # (label, t, angles)
 
     # Pool only complete frames for PCA
     X = np.vstack([a[np.isfinite(a).all(axis=1)] for _, _, a in all_tracks])
