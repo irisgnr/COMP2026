@@ -19,13 +19,21 @@ Sections (each optional one can be switched off in CONFIG below):
   8. Bootstrap error bars and the final scale-cutoff plot
   9. Baryon test: run every model trained on N-body maps on the hydrodynamic (gas + stars + dark matter)
      IllustrisTNG maps of the same test universes, and measure how much the predictions shift
+ 10. Train on hydro maps: a CNN (and P(k) models) trained on the hydro maps, so they must learn cosmology
+     whatever the feedback; tested on hydro and N-body maps
 
-Runtime on a CPU: about 3-4 hours from scratch, almost all of it in the seven CNN trainings.
-Trained CNNs are saved as .pt files and the power spectra as pk_features.npz. Later runs load them
-instead of recomputing, which takes roughly 30-45 minutes. Delete a .pt file to retrain that network.
-Figures are saved to the figures/ folder; no plot windows open.
+Sections 1-3 always run (the others need them). To run only some of the others, list them:
+
+    python cosmo_CNN.py --sections 10        # sections 1-3 and 10
+    python cosmo_CNN.py --sections 5 6 9     # sections 1-3, 5, 6 and 9
+
+Runtime on a CPU: about 4-4.5 hours from scratch, almost all of it in the eight CNN trainings.
+Trained CNNs are saved as .pt files and the power spectra as pk_features*.npz. Later runs load them
+instead of recomputing, which takes roughly 45-60 minutes for everything. Delete a .pt file to retrain
+that network. Figures are saved to the figures/ folder; no plot windows open.
 """
 
+import argparse
 import copy
 import math
 import os
@@ -52,6 +60,7 @@ PARAMS_LH = HERE / "params_LH_Nbody_IllustrisTNG.txt"
 MAPS_CV = HERE / "Maps_Mtot_Nbody_IllustrisTNG_CV_z=0.00.npy"
 PARAMS_CV = HERE / "params_CV_Nbody_IllustrisTNG.txt"
 PK_FILE = HERE / "pk_features.npz"
+PK_FILE_HYDRO = HERE / "pk_features_hydro.npz"
 MAPS_HYDRO = HERE / "Maps_Mtot_IllustrisTNG_LH_z=0.00.npy"     # hydro twins of the N-body LH simulations
 PARAMS_HYDRO = HERE / "params_LH_IllustrisTNG.txt"
 # Units: the N-body maps store mass per PIXEL, the hydro maps mass per (Mpc/h)^2 (they are ~104.86x larger).
@@ -85,6 +94,7 @@ RUN_LINEAR_CUTOFF = True    # section 6
 RUN_FISHER = True           # section 7
 RUN_BOOTSTRAP = True        # section 8 (error bars; the final plot is always made)
 RUN_HYDRO = True            # section 9 (skipped automatically if the hydro files are missing)
+RUN_TRAIN_HYDRO = True      # section 10 (one more ~30 min CNN training; skipped if the hydro files are missing)
 
 NAMES = ["Omega_m", "sigma_8"]
 BLUE, ORANGE, GREEN, GRAY = "#3b6fb6", "#d0743c", "#4a9a5b", "0.5"
@@ -137,10 +147,10 @@ def log_chunks(m, idx, scale=1.0):
         yield c if scale == 1.0 else c + np.float32(np.log10(scale))
 
 
-def log_stats(m, idx):
-    """Mean and standard deviation of log10(map) over the maps m[idx]."""
+def log_stats(m, idx, scale=1.0):
+    """Mean and standard deviation of log10(map * scale) over the maps m[idx]."""
     tot, tot2, n = 0.0, 0.0, 0
-    for c in log_chunks(m, idx):
+    for c in log_chunks(m, idx, scale):
         c = c.astype(np.float64)
         tot += c.sum()
         tot2 += (c ** 2).sum()
@@ -341,8 +351,8 @@ def plot_training(history, name):
     save_fig(fig, name)
 
 
-def evaluate_main_cnn(d, pred, sig):
-    """Print test metrics of the full-resolution CNN and plot predicted vs. true values."""
+def evaluate_main_cnn(d, pred, sig, fig_name="pred_vs_true.png", title_note=""):
+    """Print test metrics of a full-resolution CNN and plot predicted vs. true values."""
     true = d.truth_test
     # Each sim has 15 maps of the same universe; average them to get one estimate per simulation
     sim_mean = pred.reshape(-1, 15, 2).mean(1)
@@ -366,13 +376,13 @@ def evaluate_main_cnn(d, pred, sig):
                     color=BLUE, ecolor=BLUE, elinewidth=1, alpha=0.7, capsize=0)
         ax.set_xlabel(f"true {name}")
         ax.set_ylabel(f"predicted {name}")
-        ax.set_title(f"{name}: test set, one point per simulation")
+        ax.set_title(f"{name}: test set, one point per simulation{title_note}")
         ax.set_xlim(lo, hi)
         ax.set_ylim(lo, hi)
         ax.set_aspect("equal")
         clean_axes(ax)
     fig.tight_layout()
-    save_fig(fig, "pred_vs_true.png")
+    save_fig(fig, fig_name)
 
 
 # ==================================================================================================
@@ -412,16 +422,17 @@ def pk_of_maps(m, W, idx=None, scale=1.0):
     return lp, lm
 
 
-def load_or_compute_pk(maps, pk):
-    if PK_FILE.exists():
-        f = np.load(PK_FILE)
+def load_or_compute_pk(maps, pk, cache=PK_FILE, scale=1.0):
+    """P(k) features of all maps, cached in `cache` (recomputed if the k-bins changed)."""
+    if cache.exists():
+        f = np.load(cache)
         if np.array_equal(f["edges"], pk["edges"]):
-            print(f"  loaded {PK_FILE.name}")
+            print(f"  loaded {cache.name}")
             return f["log_pk"], f["log_mean"]
     t0 = time.time()
-    log_pk, log_rho = pk_of_maps(maps, pk["W"])
-    np.savez(PK_FILE, log_pk=log_pk, log_mean=log_rho, edges=pk["edges"])
-    print(f"  computed P(k) for {len(maps)} maps in {time.time() - t0:.0f}s, saved {PK_FILE.name}")
+    log_pk, log_rho = pk_of_maps(maps, pk["W"], scale=scale)
+    np.savez(cache, log_pk=log_pk, log_mean=log_rho, edges=pk["edges"])
+    print(f"  computed P(k) for {len(maps)} maps in {time.time() - t0:.0f}s, saved {cache.name}")
     return log_pk, log_rho
 
 
@@ -869,11 +880,128 @@ def plot_shift_vs_feedback(shifts, fb_sim):
 
 
 # ==================================================================================================
+# 10. Train on hydro maps
+# ==================================================================================================
+def train_on_hydro(d, device):
+    """Train a CNN on the hydro maps of the 800 training universes (same split, settings and seed as the
+    N-body CNN), then run both CNNs on both kinds of test map. Each network always gets maps preprocessed
+    the way it was trained (its own log10 mean/std). Returns predictions for the four (trained on, tested on)
+    combinations in physical units, the feedback parameters of each test map, and the hydro maps."""
+    mh = np.load(MAPS_HYDRO, mmap_mode="r")
+    ph = np.loadtxt(PARAMS_HYDRO, comments="#")
+    assert np.allclose(ph[:, :2], d.params[:, :2]), "cosmologies differ: these are not twins of the N-body sims"
+    rng = np.random.default_rng([SPLIT_SEED, 10])
+    h_mean, h_std = log_stats(mh, np.sort(rng.choice(d.train_idx, 1500, replace=False)), scale=PIX_AREA)
+    print(f"  hydro log10(map) mean {h_mean:.3f}, std {h_std:.3f}   (N-body: {d.norm_mean:.3f}, {d.norm_std:.3f})")
+    Xtr, Xva = (prepare(mh, i, h_mean, h_std, scale=PIX_AREA) for i in (d.train_idx, d.val_idx))
+    net_h, hist = train_cnn(Xtr, d.Y_train, Xva, d.Y_val, HERE / "cosmo_cnn_hydro.pt", device)
+    del Xtr, Xva
+    if hist:
+        plot_training(hist, "training_curve_hydro.png")
+    net_n = load_cnn(HERE / "cosmo_cnn_best.pt", device)
+
+    X_h_own = prepare(mh, d.test_idx, h_mean, h_std, scale=PIX_AREA)          # hydro maps, hydro preprocessing
+    X_nb_for_h = prepare(d.maps, d.test_idx, h_mean, h_std)                   # N-body maps, hydro preprocessing
+    X_h_for_nb = prepare(mh, d.test_idx, d.norm_mean, d.norm_std, scale=PIX_AREA)  # hydro maps, N-body prep.
+    raw = {("N-body", "N-body"): predict_net(net_n, d.X_test, device),
+           ("N-body", "hydro"):  predict_net(net_n, X_h_for_nb, device),
+           ("hydro", "N-body"):  predict_net(net_h, X_nb_for_h, device),
+           ("hydro", "hydro"):   predict_net(net_h, X_h_own, device)}
+    preds = {k: (d.denorm(m), s * d.y_span) for k, (m, s) in raw.items()}
+    return preds, ph[d.test_idx // 15, 2:6], mh
+
+
+def report_train_test(d, preds):
+    """RMSE, mean bias and 1-sigma coverage for every (trained on, tested on) combination, then the paired
+    shift (prediction on the hydro map - prediction on the N-body map of the same universe) for each CNN."""
+    print(f"\n  {'trained on':>10s} | {'tested on':>9s} | {'RMSE Om':>7s} {'RMSE s8':>7s} | "
+          f"{'bias Om':>8s} {'bias s8':>8s} | {'1σ cover Om':>11s} {'s8':>4s}")
+    for (tr, te), (p, s) in preds.items():
+        rmse, cover = metrics(p, s, d.truth_test)
+        bias = (p - d.truth_test).mean(0)
+        print(f"  {tr:>10s} | {te:>9s} | {rmse[0]:7.4f} {rmse[1]:7.4f} | {bias[0]:+8.4f} {bias[1]:+8.4f} | "
+              f"{100 * cover[0]:10.0f}% {100 * cover[1]:3.0f}%")
+    print("\n  shift = prediction on hydro map - prediction on N-body map of the same universe (± standard error)")
+    for tr in ["N-body", "hydro"]:
+        per_sim = (preds[(tr, "hydro")][0] - preds[(tr, "N-body")][0]).reshape(-1, 15, 2).mean(1)
+        shift, se = per_sim.mean(0), per_sim.std(0, ddof=1) / np.sqrt(len(per_sim))
+        print(f"    CNN trained on {tr:6s}:  Om {shift[0]:+.4f} ± {se[0]:.4f}   s8 {shift[1]:+.4f} ± {se[1]:.4f}")
+
+
+def report_feedback_errors(d, preds, feedback):
+    """Is the hydro-trained CNN worse for some feedback strengths? Correlation over the 100 test universes of
+    its per-universe error (signed, and absolute) with log10 of each feedback parameter."""
+    err = (preds[("hydro", "hydro")][0] - d.truth_test).reshape(-1, 15, 2).mean(1)
+    fb = np.log10(feedback.reshape(-1, 15, 4)[:, 0])
+    print("\n  Hydro-trained CNN on hydro maps: correlation of its per-universe error with log10(feedback)")
+    print("  (|r| above ~0.2 is about 2σ with 100 universes)")
+    for j, name in enumerate(NAMES):
+        signed = [np.corrcoef(fb[:, a], err[:, j])[0, 1] for a in range(4)]
+        absval = [np.corrcoef(fb[:, a], np.abs(err[:, j]))[0, 1] for a in range(4)]
+        print(f"    {name:8s} error:      " + "   ".join(f"{f} r = {r:+.2f}" for f, r in zip(FEEDBACK_NAMES, signed)))
+        print(f"    {name:8s} |error|:    " + "   ".join(f"{f} r = {r:+.2f}" for f, r in zip(FEEDBACK_NAMES, absval)))
+
+
+def pk_hydro_baseline(d, pk, mh, results):
+    """P(k) models trained AND tested on hydro maps, next to the same models trained and tested on N-body maps:
+    how much cosmological information does baryonic physics take out of the power spectrum?"""
+    lp, lr = load_or_compute_pk(mh, pk, cache=PK_FILE_HYDRO, scale=PIX_AREA)
+    F_of = lambda idx, kmax, wm: feats(lp[idx], lr[idx], kmax, wm, pk["k_hi"])
+    hydro_rmse = {}
+    print(f"\n  {'k_max':>6s} | {'features':20s} | {'N-body: RMSE Om, s8':>20s} | {'hydro: RMSE Om, s8':>20s}")
+    for label, with_mean in [("P(k) only", False), ("P(k) + mean density", True)]:
+        for kmax in CUTOFFS:
+            f = train_mlp(F_of(d.train_idx, kmax, with_mean), d.Y_train, F_of(d.val_idx, kmax, with_mean), d.Y_val)
+            r_h, _ = metrics(d.denorm(f(F_of(d.test_idx, kmax, with_mean))[0]), np.nan, d.truth_test)
+            hydro_rmse[(label, kmax)] = r_h
+            r_n = results[label][kmax][0]
+            print(f"  {kmax:6.1f} | {label:20s} | {r_n[0]:9.4f} {r_n[1]:9.4f} | {r_h[0]:9.4f} {r_h[1]:9.4f}")
+    return hydro_rmse
+
+
+def plot_train_test(d, preds, hydro_pk_rmse):
+    """Grouped bars: test RMSE for each training set (groups) and test set (bars)."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
+    colors = {"N-body": GRAY, "hydro": BLUE}
+    width = 0.36
+    for j, (ax, name) in enumerate(zip(axes, NAMES)):
+        for b, te in enumerate(["N-body", "hydro"]):
+            vals = [metrics(*preds[(tr, te)], d.truth_test)[0][j] for tr in ["N-body", "hydro"]]
+            xs = np.arange(2) + (b - 0.5) * width
+            ax.bar(xs, vals, width=width * 0.92, color=colors[te], label=f"tested on {te} maps")
+            for x, v in zip(xs, vals):
+                ax.text(x, v + 0.002, f"{v:.3f}", ha="center", va="bottom", fontsize=9)
+        no_info = d.y_span[j] / np.sqrt(12)
+        ax.axhline(no_info, color="0.75", lw=1, zorder=0)
+        ax.text(-0.45, no_info, "no information", va="bottom", color="0.4", fontsize=9)
+        pk_ref = hydro_pk_rmse[("P(k) + mean density", K_NYQ)][j]
+        ax.axhline(pk_ref, color=ORANGE, lw=1.5, ls="--", zorder=0)
+        ax.text(1.45, pk_ref, "best P(k), hydro", va="bottom", ha="right", color=ORANGE, fontsize=9)
+        ax.set_xticks(range(2))
+        ax.set_xticklabels(["CNN trained on\nN-body maps", "CNN trained on\nhydro maps"])
+        ax.set_ylim(0, no_info * 1.15)
+        ax.set_ylabel(f"test RMSE of {name}")
+        ax.set_title(name)
+        clean_axes(ax)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=2, frameon=False)   # below the panels, clear of the data
+    fig.tight_layout(rect=(0, 0.07, 1, 1))
+    save_fig(fig, "train_test_matrix.png")
+
+
+# ==================================================================================================
 # MAIN
 # ==================================================================================================
 def main():
     t_start = time.time()
     sys.stdout.reconfigure(encoding="utf-8")   # Windows: allow σ, ± etc. when the output goes to a log file
+    parser = argparse.ArgumentParser(description="CNN cosmology from CAMELS maps (see the top of this file).")
+    parser.add_argument("--sections", type=int, nargs="+", metavar="N",
+                        help="run only these optional sections (4-10); sections 1-3 always run")
+    args, _ = parser.parse_known_args()
+    want = lambda n: args.sections is None or n in args.sections
+    if args.sections:
+        print("running sections 1-3 and", sorted(args.sections))
     torch.set_num_threads(os.cpu_count())
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("device:", device)
@@ -928,7 +1056,7 @@ def main():
     test_rmse = lambda mean_norm: np.sqrt(np.mean((d.denorm(mean_norm) - d.truth_test) ** 2, axis=0))
 
     # ---------------------------------------------------------------------------------------------
-    if RUN_BASELINE_CHECK:
+    if RUN_BASELINE_CHECK and want(4):
         section("4. Baseline sanity check: is the P(k) MLP as good as P(k) can be?")
         # this comparison makes sure the MLP (multilayer perceptron, a small fully connected network) wasn't just
         # poorly trained. if it has the same or slightly less error than the linear and quadratic regressions, that
@@ -950,7 +1078,7 @@ def main():
                       f"{lin[0]:6.4f} {lin[1]:7.4f} | {quad[0]:6.4f} {quad[1]:8.4f}", flush=True)
 
     # ---------------------------------------------------------------------------------------------
-    if RUN_LOG_CUTOFF:
+    if RUN_LOG_CUTOFF and want(5):
         section("5. Scale-cutoff test, log-density filter (one CNN per cutoff)")
         plot_scales(d.X_test[:1])
         for kmax in LOG_CUTS:
@@ -961,7 +1089,7 @@ def main():
             print(f"  test RMSE  Om {rmse[0]:.4f}  s8 {rmse[1]:.4f}")
 
     # ---------------------------------------------------------------------------------------------
-    if RUN_LINEAR_CUTOFF:
+    if RUN_LINEAR_CUTOFF and want(6):
         section("6. Scale-cutoff test, linear-density filter (one CNN per cutoff)")
         # with no cutoff it's the same network as the full-resolution CNN
         results["CNN (linear filter)"] = {K_NYQ: results["CNN"][K_NYQ]}
@@ -990,7 +1118,7 @@ def main():
             del Xall
 
     # ---------------------------------------------------------------------------------------------
-    if RUN_FISHER:
+    if RUN_FISHER and want(7):
         section("7. Fisher forecast: the best error any method using these P(k) features could reach")
         d.log_pk_cv, d.log_rho_cv = pk_of_maps(d.maps_cv, pk["W"])
         for with_mean, flabel in [(False, "P(k) only"), (True, "P(k) + mean density")]:
@@ -1020,7 +1148,7 @@ def main():
 
     # ---------------------------------------------------------------------------------------------
     errbars = {}
-    if RUN_BOOTSTRAP:
+    if RUN_BOOTSTRAP and want(8):
         section("8. Bootstrap error bars")
         # Resample whole SIMULATIONS with replacement (a sim's 15 maps are not independent, so they stay
         # together). Every model uses the same resamples, so differences between models are "paired".
@@ -1052,11 +1180,12 @@ def main():
                 print(f"    k_max {kmax:g}:  Om {point[0]:+.4f} ± {sd[0]:.4f} ({abs(point[0]) / sd[0]:.1f} sigma)   "
                       f"s8 {point[1]:+.4f} ± {sd[1]:.4f} ({abs(point[1]) / sd[1]:.1f} sigma)")
 
-    section("Final scale-cutoff plot")
-    plot_cutoffs(results, errbars, d.y_span, "scale_comparison.png")
+    if any(want(n) for n in (5, 6, 7, 8)):     # otherwise the plot would be redrawn with most curves missing
+        section("Final scale-cutoff plot")
+        plot_cutoffs(results, errbars, d.y_span, "scale_comparison.png")
 
     # ---------------------------------------------------------------------------------------------
-    if RUN_HYDRO:
+    if RUN_HYDRO and want(9):
         section("9. Baryon test: N-body-trained models on hydrodynamic maps of the same test universes")
         if not (MAPS_HYDRO.exists() and PARAMS_HYDRO.exists()):
             print(f"  {MAPS_HYDRO.name} or {PARAMS_HYDRO.name} not found; skipping")
@@ -1068,6 +1197,21 @@ def main():
             plot_hydro_shift(shifts)
             plot_hydro_rmse(d, results, hp)
             plot_shift_vs_feedback(shifts, fb_sim)
+
+    # ---------------------------------------------------------------------------------------------
+    if RUN_TRAIN_HYDRO and want(10):
+        section("10. Train on hydro maps: does training on realistic maps remove the baryon bias?")
+        if not (MAPS_HYDRO.exists() and PARAMS_HYDRO.exists()):
+            print(f"  {MAPS_HYDRO.name} or {PARAMS_HYDRO.name} not found; skipping")
+        else:
+            preds, feedback, mh = train_on_hydro(d, device)
+            print("Hydro-trained CNN on hydro test maps:")
+            evaluate_main_cnn(d, *preds[("hydro", "hydro")], fig_name="pred_vs_true_hydro_trained.png",
+                              title_note="\n(CNN trained and tested on hydro maps)")
+            report_train_test(d, preds)
+            report_feedback_errors(d, preds, feedback)
+            hydro_pk = pk_hydro_baseline(d, pk, mh, results)
+            plot_train_test(d, preds, hydro_pk)
 
     print(f"\nDone in {(time.time() - t_start) / 60:.1f} minutes.")
 

@@ -1,0 +1,80 @@
+running sections 1-3 and [10]
+device: cpu
+
+==========================================================================================
+1. Data, split and preprocessing   [17:47:13]
+==========================================================================================
+LH maps (15000, 256, 256), params (1000, 6) (only Omega_m and sigma_8 matter for N-body)
+split OK: 12000 train / 1500 val / 1500 test maps, every simulation in exactly one set
+log10(map) mean 9.066, std 0.497
+prepared CNN inputs (12000, 1, 128, 128) etc. in 63s
+
+==========================================================================================
+2. CNN on the full-resolution maps   [17:48:24]
+==========================================================================================
+  loaded cosmo_cnn_best.pt (delete it to retrain)
+Test set (100 held-out simulations):
+  Omega_m: RMSE 0.0296 | mean rel. error 7.8% | R^2 0.935 | truth within 1 sigma: 88% | RMSE of 15-map average 0.0188
+  sigma_8: RMSE 0.0302 | mean rel. error 2.8% | R^2 0.936 | truth within 1 sigma: 88% | RMSE of 15-map average 0.0189
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\pred_vs_true.png
+CV set (27 simulations at Omega_m=0.3, sigma_8=0.8):
+  Omega_m: truth 0.300 | mean prediction 0.3160 | scatter between maps 0.0305 | mean predicted sigma 0.0433
+  sigma_8: truth 0.800 | mean prediction 0.8006 | scatter between maps 0.0300 | mean predicted sigma 0.0436
+
+==========================================================================================
+3. Power-spectrum baseline   [17:48:50]
+==========================================================================================
+  loaded pk_features.npz
+  25 k-bins from 0.27 to 14.8 h/Mpc
+  correlation of log10(mean map density) with Omega_m: 0.7459
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\power_spectrum.png
+  trained MLPs: P(k) only
+  trained MLPs: P(k) + mean density
+
+  test set, all scales   |  RMSE Om  RMSE s8 | 1σ cover Om   s8
+  CNN                    |   0.0296   0.0302 |         88%  88%
+  P(k) only              |   0.1033   0.0918 |         61%  63%
+  P(k) + mean density    |   0.0616   0.0853 |         65%  65%
+
+==========================================================================================
+10. Train on hydro maps: does training on realistic maps remove the baryon bias?   [17:56:57]
+==========================================================================================
+  hydro log10(map) mean 9.088, std 0.492   (N-body: 9.066, 0.497)
+  loaded cosmo_cnn_hydro.pt (delete it to retrain)
+Hydro-trained CNN on hydro test maps:
+  Omega_m: RMSE 0.0313 | mean rel. error 7.5% | R^2 0.928 | truth within 1 sigma: 86% | RMSE of 15-map average 0.0223
+  sigma_8: RMSE 0.0352 | mean rel. error 3.3% | R^2 0.913 | truth within 1 sigma: 84% | RMSE of 15-map average 0.0248
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\pred_vs_true_hydro_trained.png
+
+  trained on | tested on | RMSE Om RMSE s8 |  bias Om  bias s8 | 1σ cover Om   s8
+      N-body |    N-body |  0.0296  0.0302 |  +0.0044  -0.0065 |         88%  88%
+      N-body |     hydro |  0.0590  0.1114 |  +0.0399  -0.0941 |         51%  18%
+       hydro |    N-body |  0.0474  0.1112 |  +0.0279  +0.0892 |         61%  28%
+       hydro |     hydro |  0.0313  0.0352 |  -0.0099  -0.0111 |         86%  84%
+
+  shift = prediction on hydro map - prediction on N-body map of the same universe (± standard error)
+    CNN trained on N-body:  Om +0.0355 ± 0.0023   s8 -0.0876 ± 0.0042
+    CNN trained on hydro :  Om -0.0378 ± 0.0010   s8 -0.1002 ± 0.0058
+
+  Hydro-trained CNN on hydro maps: correlation of its per-universe error with log10(feedback)
+  (|r| above ~0.2 is about 2σ with 100 universes)
+    Omega_m  error:      A_SN1 r = +0.05   A_AGN1 r = -0.14   A_SN2 r = -0.21   A_AGN2 r = -0.00
+    Omega_m  |error|:    A_SN1 r = +0.05   A_AGN1 r = +0.12   A_SN2 r = +0.12   A_AGN2 r = -0.02
+    sigma_8  error:      A_SN1 r = +0.07   A_AGN1 r = -0.05   A_SN2 r = +0.12   A_AGN2 r = +0.01
+    sigma_8  |error|:    A_SN1 r = -0.02   A_AGN1 r = +0.11   A_SN2 r = -0.10   A_AGN2 r = -0.11
+  loaded pk_features_hydro.npz
+
+   k_max | features             |  N-body: RMSE Om, s8 |   hydro: RMSE Om, s8
+     1.0 | P(k) only            |    0.1086    0.1088 |    0.1072    0.1096
+     2.0 | P(k) only            |    0.1055    0.1069 |    0.1019    0.1091
+     4.0 | P(k) only            |    0.1063    0.1059 |    0.0982    0.1084
+     8.0 | P(k) only            |    0.1047    0.0992 |    0.0930    0.1049
+    16.1 | P(k) only            |    0.1033    0.0918 |    0.0900    0.0988
+     1.0 | P(k) + mean density  |    0.0722    0.1031 |    0.0719    0.1039
+     2.0 | P(k) + mean density  |    0.0724    0.1002 |    0.0719    0.1015
+     4.0 | P(k) + mean density  |    0.0718    0.0985 |    0.0706    0.1008
+     8.0 | P(k) + mean density  |    0.0693    0.0928 |    0.0644    0.0970
+    16.1 | P(k) + mean density  |    0.0616    0.0853 |    0.0590    0.0906
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\train_test_matrix.png
+
+Done in 82.2 minutes.
