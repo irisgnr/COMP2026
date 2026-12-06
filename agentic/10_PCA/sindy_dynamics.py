@@ -394,17 +394,20 @@ def main():
     fig, ax = plt.subplots(1, nm, figsize=(4 * nm, 3.6), squeeze=False)
     for k in range(nm):
         for c, (key, R) in enumerate(results.items()):
-            col, ls = f"C{names.index(key[0])}", "-" if key[1] == "forward" else "--"
-            ax[0, k].plot(lambdas, R["cv"][k], ls, color=col, marker=".",
+            col = f"C{names.index(key[0])}"
+            fwd = key[1] == "forward"
+            ax[0, k].plot(lambdas, R["cv"][k], color=col,
+                          linestyle="-" if fwd else (0, (4, 2)),
+                          marker="." if fwd else "x", ms=5 if fwd else 4,
                           label=f"{key[0]} {key[1]}")
             li = R["chosen"][k]
             ax[0, k].plot(lambdas[li], R["cv"][k, li], "o", color=col, mfc="none", ms=9)
         ax[0, k].set(xlabel="threshold (standardised)", ylabel="held-out R²",
                      title=f"da{k+1}/dt (circle = chosen)")
         ax[0, k].grid(alpha=0.3)
-    ax[0, 0].legend(fontsize=7)
+    ax[0, 0].legend(fontsize=7, handlelength=4.5)
     fig.tight_layout()
-    p2 = os.path.join(args.out, "sindy_cv.png")
+    p2 =os.path.join(args.out, "sindy_cv.png")
     fig.savefig(p2, dpi=130)
 
     # ---- figure: model vs data in the body-wave plane

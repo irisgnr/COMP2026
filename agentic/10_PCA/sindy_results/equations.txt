@@ -1,46 +1,68 @@
 Discovered equations (units: amplitude per second)
-[N2 / forward]  n=40927 frames, CV: leave-one-worm-out
-  da1/dt = +0.144 -0.467 a2 -0.416 a3 +1.107 a4
-      3 terms, threshold 0.2, R^2 fit 0.523, CV 0.276 (linear model CV 0.275)
-  da2/dt = -0.205 +0.430 a1 -0.187 a2 +1.752 a3 -0.959 a4 +0.022 a3^2 -0.047 a3 a4 -0.006 a1^3 +0.004 a1^2 a2 -0.020 a1^2 a3 +0.025 a1^2 a4 -0.004 a1 a2^2 +0.024 a1 a2 a3 -0.018 a1 a2 a4 -0.020 a1 a3^2 +0.025 a1 a3 a4 -0.034 a1 a4^2 +0.011 a2^3 -0.042 a2^2 a3 +0.020 a2^2 a4 +0.008 a2 a3^2 -0.040 a2 a3 a4 +0.028 a2 a4^2 -0.034 a3^3 +0.091 a3^2 a4 -0.105 a3 a4^2 +0.042 a4^3
-      26 terms, threshold 0.02, R^2 fit 0.655, CV 0.302 (linear model CV 0.254)
-  da3/dt = +0.055 -1.002 a2
-      1 terms, threshold 0.3, R^2 fit 0.591, CV 0.371 (linear model CV 0.317)
-  da4/dt = +0.005 -0.439 a1 +0.845 a2 -0.206 a3 +0.005 a1^3 -0.018 a1^2 a2 +0.007 a1^2 a3 +0.022 a1 a2^2 -0.034 a1 a2 a3 +0.018 a1 a3^2 -0.050 a2^3 -0.040 a2 a3^2
-      11 terms, threshold 0.05, R^2 fit 0.268, CV 0.063 (linear model CV -0.026)
+[N2 / forward]  n=76100 frames, CV: leave-one-worm-out
+  da1/dt = +0.103 -0.170 a2 -0.878 a3 +1.437 a4 -0.013 a1^2 a4 +0.034 a1 a4^2 +0.031 a2^2 a4 +0.013 a3^3 +0.059 a3 a4^2 -0.076 a4^3
+      9 terms, threshold 0.07, R^2 fit 0.602, CV 0.160 (linear model CV 0.160)
+  da2/dt = -0.035 +1.117 a3
+      1 terms, threshold 0.3, R^2 fit 0.600, CV 0.130 (linear model CV 0.080)
+  da3/dt = -0.135 +0.697 a1 -1.510 a2 +0.175 a3 -1.236 a4 -0.022 a1 a4 +0.018 a2^2 +0.046 a2 a4 +0.029 a4^2 -0.011 a1^3 +0.020 a1^2 a2 -0.004 a1^2 a3 +0.031 a1^2 a4 -0.027 a1 a2^2 +0.019 a1 a2 a3 -0.037 a1 a2 a4 -0.009 a1 a3^2 -0.073 a1 a4^2 +0.031 a2^3 -0.011 a2^2 a3 +0.080 a2^2 a4 +0.020 a2 a3^2 -0.024 a2 a3 a4 +0.109 a2 a4^2 -0.015 a3^3 +0.020 a3^2 a4 +0.073 a4^3
+      26 terms, threshold 0.02, R^2 fit 0.661, CV 0.208 (linear model CV 0.126)
+  da4/dt = -0.020 -0.499 a1 +0.834 a2 +0.497 a3 +0.007 a1^3 -0.026 a1^2 a2 +0.036 a1 a2^2 -0.032 a2^3 -0.040 a2^2 a3 -0.041 a2 a3^2 -0.032 a3^3
+      10 terms, threshold 0.15, R^2 fit 0.326, CV 0.104 (linear model CV 0.004)
 
-[N2 / backward]  n=17583 frames, CV: leave-one-worm-out
-  da1/dt = +0.058 +0.479 a2 +0.604 a3 -1.153 a4 -0.027 a3^3 +0.154 a4^3
-      5 terms, threshold 0.2, R^2 fit 0.270, CV 0.185 (linear model CV 0.157)
-  da2/dt = +0.277 -0.363 a1 +0.210 a2 -1.923 a3 +0.384 a4 -0.061 a3^2 +0.060 a3 a4 +0.004 a1^3 -0.004 a1^2 a2 +0.017 a1^2 a3 -0.019 a1^2 a4 -0.021 a1 a2 a3 +0.011 a1 a3^2 -0.051 a1 a3 a4 +0.037 a1 a4^2 -0.020 a2^3 +0.046 a2^2 a3 +0.021 a2 a3^2 +0.049 a3^3 -0.110 a3^2 a4 +0.136 a3 a4^2 -0.021 a4^3
-      21 terms, threshold 0.03, R^2 fit 0.590, CV 0.431 (linear model CV 0.420)
-  da3/dt = +0.019 +1.309 a2
-      1 terms, threshold 0.3, R^2 fit 0.540, CV 0.397 (linear model CV 0.390)
-  da4/dt = +0.035 -0.651 a2 +0.240 a4 +0.030 a1 a2 a3 +0.051 a1 a2 a4 +0.056 a2^3 -0.028 a2^2 a3 +0.039 a2 a3^2
-      7 terms, threshold 0.1, R^2 fit 0.134, CV 0.040 (linear model CV 0.027)
+[N2 / backward]  n=31268 frames, CV: leave-one-worm-out
+  da1/dt = +0.002 -0.128 a1 +0.221 a2 +0.913 a3 -0.667 a4 +0.068 a1 a2 a4 +0.016 a2^3 -0.069 a2^2 a4 -0.156 a2 a4^2 -0.020 a3^3 -0.075 a3 a4^2 +0.107 a4^3
+      11 terms, threshold 0.1, R^2 fit 0.391, CV 0.179 (linear model CV 0.155)
+  da2/dt = -0.012 -1.067 a3
+      1 terms, threshold 0.3, R^2 fit 0.497, CV 0.360 (linear model CV 0.364)
+  da3/dt = +0.099 +1.226 a2
+      1 terms, threshold 0.3, R^2 fit 0.489, CV 0.401 (linear model CV 0.415)
+  da4/dt = -0.014 -0.446 a2 -0.398 a3 +0.522 a4 -0.003 a1^3 +0.029 a1 a2 a3 +0.042 a1 a2 a4 +0.017 a1 a3^2 +0.032 a2^3 +0.033 a2^2 a3 -0.040 a2^2 a4 +0.020 a2 a3^2 +0.014 a3^3 +0.038 a3 a4^2 -0.037 a4^3
+      14 terms, threshold 0.07, R^2 fit 0.167, CV 0.089 (linear model CV 0.026)
 
-[unc-4 / forward]  n=24634 frames, CV: leave-one-worm-out
-  da1/dt = -0.070 -0.264 a3 -0.017 a2^3 +0.032 a2^2 a4 +0.007 a3^3 +0.031 a4^3
-      5 terms, threshold 0.15, R^2 fit 0.349, CV 0.317 (linear model CV 0.261)
-  da2/dt = -0.085 +0.141 a1 -0.056 a2 +0.509 a3 -0.134 a4
-      4 terms, threshold 0.07, R^2 fit 0.664, CV 0.581 (linear model CV 0.594)
-  da3/dt = -0.024 +0.089 a1 -0.376 a2 -0.007 a2^3
-      3 terms, threshold 0.1, R^2 fit 0.670, CV 0.538 (linear model CV 0.536)
-  da4/dt = -0.069 -0.143 a1 +0.415 a2 -0.291 a3 -0.038 a1 a3 -0.018 a1 a2 a3 +0.016 a1 a3^2 -0.017 a2^3 +0.010 a2^2 a3 -0.015 a2 a3^2 +0.020 a2 a3 a4 +0.009 a3^3 -0.017 a3^2 a4
-      12 terms, threshold 0.07, R^2 fit 0.214, CV 0.146 (linear model CV 0.117)
+[unc-4 / forward]  n=32229 frames, CV: leave-one-worm-out
+  da1/dt = -0.052 +0.109 a1 +0.105 a2 -0.309 a3 +0.201 a4 -0.016 a1 a2 a3 -0.006 a2^3 +0.014 a2^2 a4 -0.014 a2 a3^2 +0.034 a2 a3 a4 -0.012 a2 a4^2 +0.010 a4^3
+      11 terms, threshold 0.07, R^2 fit 0.386, CV 0.299 (linear model CV 0.285)
+  da2/dt = +0.010 +0.070 a1 -0.072 a2 +0.434 a3 -0.047 a4 +0.001 a1^3 -0.003 a1^2 a2 +0.003 a1^2 a3 +0.005 a1 a2^2 +0.009 a1 a2 a3 -0.012 a1 a3 a4 -0.006 a2^2 a4 -0.012 a2 a3 a4
+      12 terms, threshold 0.05, R^2 fit 0.689, CV 0.591 (linear model CV 0.597)
+  da3/dt = -0.025 +0.141 a1 -0.444 a2 -0.150 a4
+      3 terms, threshold 0.15, R^2 fit 0.616, CV 0.488 (linear model CV 0.491)
+  da4/dt = -0.109 -0.055 a1 +0.493 a2 -0.076 a4 -0.030 a1 a3 +0.025 a3 a4 +0.020 a4^2 -0.004 a1^2 a2 -0.004 a1^2 a3 -0.019 a1 a2 a3 -0.004 a1 a3^2 +0.009 a1 a3 a4 -0.012 a2^3 -0.004 a2^2 a3 -0.013 a2 a3^2 +0.022 a2 a3 a4 +0.010 a2 a4^2 -0.005 a3^2 a4
+      17 terms, threshold 0.03, R^2 fit 0.215, CV 0.149 (linear model CV 0.113)
 
-[unc-4 / backward]  n=3964 frames, CV: leave-one-worm-out
-  da1/dt = -0.217 +0.147 a1 +0.881 a3 -0.230 a4 +0.055 a1 a2 -0.111 a2^2 -0.123 a3 a4 +0.101 a4^2 -0.017 a1^2 a2 -0.019 a1^2 a3 +0.015 a1^2 a4 -0.022 a1 a2 a3 -0.062 a1 a2 a4 -0.056 a1 a3^2 +0.051 a1 a3 a4 -0.038 a2^2 a3 +0.109 a2^2 a4 -0.054 a3^3 +0.100 a3^2 a4 +0.037 a4^3
-      19 terms, threshold 0.15, R^2 fit 0.522, CV -1.272 (linear model CV -0.561)
-  da2/dt = -0.033 -0.428 a3
-      1 terms, threshold 0.2, R^2 fit 0.557, CV 0.568 (linear model CV 0.470)
-  da3/dt = +0.041 +0.221 a2 -0.005 a1^2 a3 +0.026 a1 a2 a3 +0.015 a2^3 -0.013 a2^2 a3
-      5 terms, threshold 0.3, R^2 fit 0.478, CV -0.277 (linear model CV 0.283)
-  da4/dt = +0.103 +0.607 a3 -0.032 a3^3 +0.048 a3^2 a4
-      3 terms, threshold 0.3, R^2 fit 0.247, CV -1.110 (linear model CV -0.410)
+[unc-4 / backward]  n=10928 frames, CV: leave-one-worm-out
+  da1/dt = +0.003 -0.509 a2 +0.021 a2^3
+      2 terms, threshold 0.3, R^2 fit 0.173, CV -0.088 (linear model CV -0.188)
+  da2/dt = -0.015 +0.148 a2 -0.351 a3 +0.001 a1^3 -0.005 a1 a2^2 -0.010 a1 a3 a4 +0.006 a1 a4^2 -0.004 a2^3 -0.007 a2^2 a3 -0.012 a2 a3^2 +0.012 a2 a3 a4
+      10 terms, threshold 0.1, R^2 fit 0.634, CV 0.459 (linear model CV 0.446)
+  da3/dt = -0.049 +0.435 a2 +0.069 a4 +0.002 a1^3 -0.006 a1^2 a2 -0.007 a1^2 a4 +0.013 a1 a2 a4 +0.010 a3^2 a4
+      7 terms, threshold 0.1, R^2 fit 0.570, CV 0.437 (linear model CV 0.438)
+  da4/dt = -0.020 -0.080 a1 -0.301 a2 +0.409 a3 +0.009 a1 a2^2 +0.029 a1 a2 a3 -0.020 a1 a2 a4 +0.008 a2^3 -0.027 a2^2 a3 +0.025 a2^2 a4 -0.021 a3^3 +0.026 a3^2 a4 -0.023 a3 a4^2
+      12 terms, threshold 0.15, R^2 fit 0.240, CV 0.095 (linear model CV -0.010)
+
+[unc-7 / forward]  n=62962 frames, CV: leave-one-worm-out
+  da1/dt = +0.122 +0.131 a1 +0.283 a2 -0.911 a3 +0.312 a4 -0.057 a1 a2 a3 -0.021 a2^3 +0.042 a2^2 a3 +0.043 a2^2 a4 -0.067 a2 a3^2 +0.102 a2 a3 a4 +0.041 a3^3
+      11 terms, threshold 0.07, R^2 fit 0.252, CV 0.216 (linear model CV 0.167)
+  da2/dt = +0.040 -0.150 a2 +0.695 a3 +0.005 a1^3 -0.017 a1^2 a2 +0.029 a1^2 a3 +0.025 a1 a2^2 +0.058 a1 a3^2 +0.014 a3^3
+      8 terms, threshold 0.07, R^2 fit 0.513, CV 0.472 (linear model CV 0.440)
+  da3/dt = -0.034 +0.186 a1 -0.734 a2 +0.119 a3 -0.133 a4 -0.017 a1^2 a2 +0.019 a1^2 a3 +0.014 a1^2 a4 +0.022 a1 a2^2 +0.018 a1 a3^2 -0.051 a1 a3 a4 -0.044 a1 a4^2 -0.027 a2^2 a3 -0.045 a2 a3 a4 -0.014 a3^3 -0.039 a3^2 a4
+      15 terms, threshold 0.05, R^2 fit 0.429, CV 0.372 (linear model CV 0.333)
+  da4/dt = +0.021 -0.108 a1 +0.675 a2 -0.281 a3 -0.018 a1^2 a3 -0.026 a1 a3^2 +0.052 a1 a3 a4 -0.020 a2^3 -0.038 a2 a3^2
+      8 terms, threshold 0.05, R^2 fit 0.142, CV 0.111 (linear model CV 0.087)
+
+[unc-7 / backward]  n=52559 frames, CV: leave-one-worm-out
+  da1/dt = -0.005 -0.388 a2 +0.790 a3 -0.017 a1^2 a3 +0.075 a1 a2 a4 -0.036 a1 a3^2 +0.033 a2^3 -0.034 a2^2 a3 -0.044 a2^2 a4 +0.068 a2 a3 a4 -0.095 a2 a4^2 -0.052 a3^3
+      11 terms, threshold 0.07, R^2 fit 0.174, CV 0.129 (linear model CV 0.051)
+  da2/dt = -0.017 -0.837 a3
+      1 terms, threshold 0.3, R^2 fit 0.457, CV 0.423 (linear model CV 0.421)
+  da3/dt = +0.005 -0.191 a1 +1.015 a2 +0.249 a4 +0.007 a1^3 +0.016 a1^2 a2 -0.038 a1 a2^2 +0.042 a3^2 a4
+      7 terms, threshold 0.07, R^2 fit 0.443, CV 0.384 (linear model CV 0.362)
+  da4/dt = -0.015 -0.522 a2 +0.151 a4 -0.009 a1^3 +0.054 a1 a2 a4 +0.046 a2^3 -0.021 a3^3
+      6 terms, threshold 0.07, R^2 fit 0.089, CV 0.052 (linear model CV -0.005)
 
 Long-run behaviour of each model (60 s from the data's median radius, phase 0):
-        N2 / forward : sustained wave: +0.070 cycles/s, radius 1.17 (data 2.73)
-        N2 / backward: diverges after 6.1 s
-     unc-4 / forward : diverges after 49.4 s
-     unc-4 / backward: diverges after 6.4 s
+        N2 / forward : diverges after 8.5 s
+        N2 / backward: sustained wave: -0.182 cycles/s, radius 2.97 (data 2.79)
+     unc-4 / forward : diverges after 22.2 s
+     unc-4 / backward: diverges after 26.9 s
+     unc-7 / forward : sustained wave: +0.053 cycles/s, radius 3.86 (data 1.69)
+     unc-7 / backward: diverges after 18.3 s

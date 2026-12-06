@@ -1,5 +1,7 @@
 strain,direction,frames,long_run,sim_phase_velocity_cps,sim_radius,data_radius
-N2,forward,40927,"sustained wave: +0.070 cycles/s, radius 1.17 (data 2.73)",0.0703536496752857,1.1657930583566916,2.733505250738816
-N2,backward,17583,diverges after 6.1 s,nan,nan,2.6714659286979514
-unc-4,forward,24634,diverges after 49.4 s,0.00015112919903366665,3.3870696563596185,2.6847459266862357
-unc-4,backward,3964,diverges after 6.4 s,nan,nan,1.7599570903093156
+N2,forward,76100,diverges after 8.5 s,nan,nan,2.7209634825769893
+N2,backward,31268,"sustained wave: -0.182 cycles/s, radius 2.97 (data 2.79)",-0.1817758600632515,2.9737963817472326,2.7857060990728835
+unc-4,forward,32229,diverges after 22.2 s,nan,nan,2.7602029770951755
+unc-4,backward,10928,diverges after 26.9 s,nan,nan,2.3477435735246814
+unc-7,forward,62962,"sustained wave: +0.053 cycles/s, radius 3.86 (data 1.69)",0.05302700423959568,3.864188401610893,1.691090032718158
+unc-7,backward,52559,diverges after 18.3 s,nan,nan,1.778703778679152

@@ -12,6 +12,10 @@ unc-4 mutant:
 https://zenodo.org/records/1018964, https://zenodo.org/records/1003537, https://zenodo.org/records/1033763, https://zenodo.org/records/1023621, https://zenodo.org/records/1023734,
 https://zenodo.org/records/1008167, https://zenodo.org/records/1018383, https://zenodo.org/records/1017344
 
+unc-7 mutant:
+https://zenodo.org/records/1020827, https://zenodo.org/records/1029737, https://zenodo.org/records/1003766, https://zenodo.org/records/1024800, https://zenodo.org/records/1007881,
+https://zenodo.org/records/1015630, https://zenodo.org/records/1005412, https://zenodo.org/records/1019092
+
 Eigenworm analysis of C. elegans posture from OpenWorm .wcon.zip files.
 
 Pipeline:
@@ -24,8 +28,8 @@ Pipeline:
   5. Project every frame onto the top modes to get mode amplitudes a_k(t).
 
 Usage:
-  python eigenworms.py path/to/*.wcon.zip --out results
-  python eigenworms.py data_folder/ --n-points 49 --n-modes 4
+  python worms_pca.py path/to/*.wcon.zip --out results
+  python worms_pca.py data_folder/ --n-points 49 --n-modes 4
 
 Requires: numpy, matplotlib
 """
