@@ -5,10 +5,12 @@ make a simulation of a wiggling line that behaves the same way
 simulate motion with some different condition
 
 Wildtype worms data from:
-https://zenodo.org/records/1031222, https://zenodo.org/records/1014381, https://zenodo.org/records/1022286, https://zenodo.org/records/1007437, https://zenodo.org/records/1006406
+https://zenodo.org/records/1031222, https://zenodo.org/records/1014381, https://zenodo.org/records/1022286, https://zenodo.org/records/1007437, https://zenodo.org/records/1006406,
+https://zenodo.org/records/1020751, https://zenodo.org/records/1021053, https://zenodo.org/records/1029657, https://zenodo.org/records/1003667
 
 unc-4 mutant:
-https://zenodo.org/records/1018964, https://zenodo.org/records/1003537, https://zenodo.org/records/1033763, https://zenodo.org/records/1023621, https://zenodo.org/records/1023734
+https://zenodo.org/records/1018964, https://zenodo.org/records/1003537, https://zenodo.org/records/1033763, https://zenodo.org/records/1023621, https://zenodo.org/records/1023734,
+https://zenodo.org/records/1008167, https://zenodo.org/records/1018383, https://zenodo.org/records/1017344
 
 Eigenworm analysis of C. elegans posture from OpenWorm .wcon.zip files.
 

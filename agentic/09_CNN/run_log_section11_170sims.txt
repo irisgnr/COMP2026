@@ -1,0 +1,117 @@
+running sections 1-3 and [11]
+device: cpu
+
+==========================================================================================
+1. Data, split and preprocessing   [17:57:10]
+==========================================================================================
+LH maps (15000, 256, 256), params (1000, 6) (only Omega_m and sigma_8 matter for N-body)
+split OK: 12000 train / 1500 val / 1500 test maps, every simulation in exactly one set
+log10(map) mean 9.066, std 0.497
+prepared CNN inputs (12000, 1, 128, 128) etc. in 60s
+
+==========================================================================================
+2. CNN on the full-resolution maps   [17:58:16]
+==========================================================================================
+  loaded cosmo_cnn_best.pt (delete it to retrain)
+Test set (100 held-out simulations):
+  Omega_m: RMSE 0.0296 | mean rel. error 7.8% | R^2 0.935 | truth within 1 sigma: 88% | RMSE of 15-map average 0.0188
+  sigma_8: RMSE 0.0302 | mean rel. error 2.8% | R^2 0.936 | truth within 1 sigma: 88% | RMSE of 15-map average 0.0189
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\pred_vs_true.png
+CV set (27 simulations at Omega_m=0.3, sigma_8=0.8):
+  Omega_m: truth 0.300 | mean prediction 0.3160 | scatter between maps 0.0305 | mean predicted sigma 0.0433
+  sigma_8: truth 0.800 | mean prediction 0.8006 | scatter between maps 0.0300 | mean predicted sigma 0.0436
+
+==========================================================================================
+3. Power-spectrum baseline   [17:58:37]
+==========================================================================================
+  loaded pk_features.npz
+  25 k-bins from 0.27 to 14.8 h/Mpc
+  correlation of log10(mean map density) with Omega_m: 0.7459
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\power_spectrum.png
+  trained MLPs: P(k) only
+  trained MLPs: P(k) + mean density
+
+  test set, all scales   |  RMSE Om  RMSE s8 | 1σ cover Om   s8
+  CNN                    |   0.0296   0.0302 |         88%  88%
+  P(k) only              |   0.1033   0.0918 |         61%  63%
+  P(k) + mean density    |   0.0616   0.0853 |         65%  65%
+
+==========================================================================================
+11. Neural posterior estimation: full posteriors for (Omega_m, sigma_8) from single maps   [18:03:16]
+==========================================================================================
+split: compressor CNN on 600 sims | NPE on 170 sims (+30 for early stopping) | CNN validation 100 sims | test 100 sims
+Stage 1: compressor CNN
+  training cosmo_cnn_npe_compressor.pt: 761,436 parameters, 10 epochs
+  epoch  1 | train -0.146 | val 1.380 | 250s  *best
+  epoch  2 | train -0.916 | val -0.879 | 216s  *best
+  epoch  3 | train -1.248 | val -1.109 | 100s  *best
+  epoch  4 | train -1.421 | val -1.688 | 88s  *best
+  epoch  5 | train -1.531 | val -1.452 | 181s
+  epoch  6 | train -1.596 | val -1.590 | 256s
+  epoch  7 | train -1.630 | val -1.433 | 97s
+  epoch  8 | train -1.722 | val -1.904 | 82s  *best
+  epoch  9 | train -1.774 | val -2.014 | 129s  *best
+  epoch 10 | train -1.802 | val -2.007 | 207s
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\training_curve_npe_compressor.png
+  CNN summaries of 4500 maps (8 orientations each) in 86s
+Stage 2: neural posterior estimator (MAF flow, 3 seeds)
+  seed 0: 173 epochs, best early-stopping loss -4.961, 30s
+  seed 1: 145 epochs, best early-stopping loss -4.928, 21s
+  seed 2: 176 epochs, best early-stopping loss -4.934, 35s
+C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\cosmo_CNN.py:1091: UserWarning: Note that for batched sampling, the direct posterior sampling generates 1500 * 2000 = 3000000 samples. This can be slow and memory-intensive. Consider reducing the number of samples or batch size.
+  samples = post.sample_batched((n,), x=s, show_progress_bars=False)          # (n, N_maps, 2)
+C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\cosmo_CNN.py:1091: UserWarning: Capping max_sampling_batch_size from 10000 to 66 to avoid excessive memory usage.
+  samples = post.sample_batched((n,), x=s, show_progress_bars=False)          # (n, N_maps, 2)
+  2000 posterior samples for each of the 1500 test maps in 294s
+
+Point estimates and 68% intervals
+  test set (1500 maps)                 | RMSE Om  RMSE s8 | truth inside 68% interval: Om   s8
+  section-2 CNN (800 sims)             | 0.0296   0.0302  |
+  compressor CNN (600 sims), mean±sig  | 0.0285   0.0297  |                        92%   89%
+  NPE posterior mean, 16-84% interval  | 0.0275   0.0279  |                        65%   62%
+  median posterior std: Om 0.0254, s8 0.0248   (compressor sigma: Om 0.0480, s8 0.0463)
+  by bin of the true value: bias of the posterior mean | truth inside 68% interval (NPE vs compressor)
+    Omega_m:  0.10-0.18: -0.000 | 72% vs 98%;  0.18-0.26: +0.003 | 70% vs 96%;  0.26-0.34: +0.008 | 67% vs 90%;  0.34-0.42: +0.005 | 66% vs 94%;  0.42-0.50: -0.027 | 50% vs 80%
+    sigma_8:  0.60-0.68: +0.007 | 68% vs 96%;  0.68-0.76: +0.007 | 62% vs 93%;  0.76-0.84: +0.004 | 70% vs 90%;  0.84-0.92: -0.001 | 62% vs 90%;  0.92-1.00: -0.024 | 49% vs 77%
+
+Calibration (coverage tests over the test simulations)
+  expected coverage (fraction of truths inside the credible region; calibrated = nominal level):
+                                 50%   68%   90%   95%
+    NPE posterior (HPD)          46%   62%   87%   93%   max |coverage - level| 0.063
+    CNN Gaussian error bars      85%   94%   99%  100%   max |coverage - level| 0.376
+    NPE posterior (TARP)         46%   63%   85%   92%   max |coverage - level| 0.061
+    SBC rank histogram Omega_m (10 bins, flat = calibrated, 150 per bin expected): [146, 128, 148, 133, 156, 128, 155, 138, 165, 203]
+    SBC rank histogram sigma_8 (10 bins, flat = calibrated, 150 per bin expected): [160, 151, 148, 153, 122, 124, 134, 138, 165, 205]
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\npe_calibration.png
+
+Convergence with the size of the NPE training set and between seeds
+   NPE training sims | seed | epochs | mean log q(truth) on test | coverage error (HPD)
+                  42 |    0 |    145 |                     4.348 | 0.119
+                  42 |    1 |    141 |                     4.440 | 0.079
+                  42 |    2 |    118 |                     4.366 | 0.093
+                  85 |    0 |    134 |                     4.631 | 0.037
+                  85 |    1 |    145 |                     4.626 | 0.031
+                  85 |    2 |    108 |                     4.608 | 0.021
+                 170 |    0 |    173 |                     4.708 | 0.065
+                 170 |    1 |    145 |                     4.699 | 0.041
+                 170 |    2 |    176 |                     4.686 | 0.033
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\npe_convergence.png
+  seed 1 vs seed 0: median |shift of posterior mean| = 0.08 / 0.10 posterior std (Om / s8);  median change of width 5% / 4%
+  seed 2 vs seed 0: median |shift of posterior mean| = 0.10 / 0.12 posterior std (Om / s8);  median change of width 8% / 4%
+
+Omega_m - sigma_8 degeneracy
+  posterior correlation of Omega_m and sigma_8, per map: median +0.34 (16-84%: +0.16 to +0.45)
+  9% of posteriors are strongly correlated (|rho| > 0.5)
+  their long axis: sigma_8 * Omega_m^alpha = const with median alpha = -0.22 (16-84%: -0.27 to -0.19); weak lensing: ~0.5
+    median correlation by true Omega_m:  0.10-0.23: +0.33  0.23-0.37: +0.37  0.37-0.50: +0.31
+    median correlation by true sigma_8:  0.60-0.73: +0.35  0.73-0.87: +0.34  0.87-1.00: +0.32
+  (correlation of the compressor's point-estimate ERRORS across maps: +0.28; this mixes the degeneracy with shrinkage toward the prior centre, so it needn't match)
+  median fractional posterior std (std / mean) of each parameter and of S = sigma_8 (Omega_m/0.3)^a:
+    Omega_m                            7.6%
+    sigma_8                            3.0%
+    a = 0.5 (lensing S_8)              5.4%
+    a = -0.10 (best-measured combination) 2.8%
+    (if the best a is ~0 and sigma_8 alone is as tight as the best combination, there is no real degeneracy)
+  saved figure C:\Users\irisr\GitHub\COMP2026\agentic\09_CNN\figures\npe_degeneracy.png
+
+Done in 72.5 minutes.
