@@ -435,14 +435,31 @@ def main():
     ax[1, 0].set(xlabel="a2", ylabel="a3", aspect="equal",
                  title="Posture space (a2 vs a3): crawling traces a ring")
 
-    lab0, t0, _ = all_tracks[0]
-    p0 = projections[lab0]
-    dt = np.nanmedian(np.diff(t0)) if len(t0) > 1 else 1.0
-    n_win = int(min(len(t0), max(1, round(10 / dt))))  # ~10 s window
+    # Example time series: the ~10 s window (any worm) with the most complete
+    # skeletons. The start of the first file can be empty (worm not yet
+    # tracked, or a very short track), which would give blank panels.
+    best = None   # (valid frames, label, start index, end index)
+    for lab, t, _ in all_tracks:
+        if len(t) < 2:
+            continue
+        ok = np.isfinite(projections[lab]).all(axis=1)
+        c = np.concatenate([[0], np.cumsum(ok)])
+        ends = np.searchsorted(t, t + 10.0)          # window [t_i, t_i + 10 s)
+        counts = c[ends] - c[np.arange(len(t))]
+        i_best = int(np.argmax(counts))
+        if best is None or counts[i_best] > best[0]:
+            best = (int(counts[i_best]), lab, i_best, int(ends[i_best]))
+    if best is None or best[0] == 0:
+        raise SystemExit("No worm has valid skeletons to plot.")
+    _, lab0, i_s, i_e = best
+    t0 = dict((lab, t) for lab, t, _ in all_tracks)[lab0][i_s:i_e]
+    p0 = projections[lab0][i_s:i_e]
+    n_win = len(t0)
+    t_off = t0[0] - dict((lab, t) for lab, t, _ in all_tracks)[lab0][0]
     for i in range(min(k, 3)):
-        ax[1, 1].plot(t0[:n_win] - t0[0], p0[:n_win, i], label=f"a{i+1}")
+        ax[1, 1].plot(t0 - t0[0], p0[:, i], label=f"a{i+1}")
     ax[1, 1].set(xlabel="time (s)", ylabel="amplitude",
-                 title=f"Mode amplitudes, first ~10 s\n{lab0[:50]}")
+                 title=f"Mode amplitudes, 10 s from t = {t_off:.0f} s\n{lab0[:50]}")
     ax[1, 1].legend()
 
     fig.tight_layout()

@@ -213,12 +213,9 @@ def wave_stats(traj, pair, fsign, dt):
     return omega, np.hypot(tr[:, i], tr[:, j]).mean()
 
 
-# ---------------------------------------------------------------- main
+# ---------------------------------------------------------------- fitting
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    add_common_args(ap)
+def add_sindy_args(ap):
     ap.add_argument("--degree", type=int, default=3,
                     help="highest polynomial degree in the term library (default 3)")
     ap.add_argument("--smooth", type=float, default=0.1,
@@ -238,6 +235,60 @@ def main():
     ap.add_argument("--min-samples", type=int, default=1000,
                     help="skip strain/direction combinations with fewer frames "
                          "(default 1000)")
+
+
+def fit_one(worms_n, d, nm, terms, lambdas, args):
+    """
+    Fit SINDy for one strain (its list of worm dicts) and direction d (+1/-1).
+    Returns a result dict, or None if there are fewer than --min-samples frames.
+    """
+    groups, bouts = assemble(worms_n, d, nm, args)
+    X = np.vstack([g[0] for g in groups])
+    Y = np.vstack([g[1] for g in groups])
+    if len(X) < args.min_samples:
+        return None
+    folds, how = make_folds(groups, args.min_fold)
+    Th_folds = [(library(Xtr, terms), Ytr, library(Xte, terms), Yte)
+                for Xtr, Ytr, Xte, Yte in folds]
+
+    cv = np.full((nm, len(lambdas)), np.nan)
+    cv_lin = np.zeros(nm)
+    lin = [q for q, c in enumerate(terms) if len(c) == 1]
+    for k in range(nm):
+        for li, lam in enumerate(lambdas):
+            sc = []
+            for Thtr, Ytr, Thte, Yte in Th_folds:
+                c0, w, _ = stlsq(Thtr, Ytr[:, k], lam)
+                sc.append(r2(Yte[:, k], c0 + Thte @ w))
+            cv[k, li] = np.nanmean(sc)
+        # linear baseline (degree-1 terms only, no thresholding)
+        sc = []
+        for Thtr, Ytr, Thte, Yte in Th_folds:
+            c0, w, _ = stlsq(Thtr[:, lin], Ytr[:, k], 0.0)
+            sc.append(r2(Yte[:, k], c0 + Thte[:, lin] @ w))
+        cv_lin[k] = np.nanmean(sc)
+
+    Th = library(X, terms)
+    models, chosen, fit_r2 = [], [], []
+    for k in range(nm):
+        best = np.nanmax(cv[k])
+        ok = [li for li in range(len(lambdas)) if cv[k, li] >= best - args.tol]
+        li = max(ok, key=lambda q: lambdas[q])
+        c0, w, _ = stlsq(Th, Y[:, k], lambdas[li])
+        models.append((c0, w))
+        chosen.append(li)
+        fit_r2.append(r2(Y[:, k], c0 + Th @ w))
+    return dict(models=models, chosen=chosen, cv=cv, cv_lin=cv_lin,
+                fit_r2=fit_r2, n=len(X), how=how, bouts=bouts, X=X)
+
+
+# ---------------------------------------------------------------- main
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_common_args(ap)
+    add_sindy_args(ap)
     ap.add_argument("--sim-examples", type=int, default=3)
     ap.add_argument("--out", default="sindy_results")
     args = ap.parse_args()
@@ -258,46 +309,11 @@ def main():
     results = {}   # (strain, direction) -> dict
     for n in names:
         for d in (1, -1):
-            key = (n, DIRS[d])
-            groups, bouts = assemble(worms[n], d, nm, args)
-            X = np.vstack([g[0] for g in groups])
-            Y = np.vstack([g[1] for g in groups])
-            if len(X) < args.min_samples:
-                print(f"\n[{n} / {DIRS[d]}] only {len(X)} frames: skipped")
+            R = fit_one(worms[n], d, nm, terms, lambdas, args)
+            if R is None:
+                print(f"\n[{n} / {DIRS[d]}] fewer than {args.min_samples} frames: skipped")
                 continue
-            folds, how = make_folds(groups, args.min_fold)
-            Th_folds = [(library(Xtr, terms), Ytr, library(Xte, terms), Yte)
-                        for Xtr, Ytr, Xte, Yte in folds]
-
-            cv = np.full((nm, len(lambdas)), np.nan)
-            cv_lin = np.zeros(nm)
-            for k in range(nm):
-                for li, lam in enumerate(lambdas):
-                    sc = []
-                    for Thtr, Ytr, Thte, Yte in Th_folds:
-                        c0, w, _ = stlsq(Thtr, Ytr[:, k], lam)
-                        sc.append(r2(Yte[:, k], c0 + Thte @ w))
-                    cv[k, li] = np.nanmean(sc)
-                # linear baseline (degree-1 terms only, no thresholding)
-                lin = [q for q, c in enumerate(terms) if len(c) == 1]
-                sc = []
-                for Thtr, Ytr, Thte, Yte in Th_folds:
-                    c0, w, _ = stlsq(Thtr[:, lin], Ytr[:, k], 0.0)
-                    sc.append(r2(Yte[:, k], c0 + Thte[:, lin] @ w))
-                cv_lin[k] = np.nanmean(sc)
-
-            Th = library(X, terms)
-            models, chosen, fit_r2 = [], [], []
-            for k in range(nm):
-                best = np.nanmax(cv[k])
-                ok = [li for li in range(len(lambdas)) if cv[k, li] >= best - args.tol]
-                li = max(ok, key=lambda q: lambdas[q])
-                c0, w, _ = stlsq(Th, Y[:, k], lambdas[li])
-                models.append((c0, w))
-                chosen.append(li)
-                fit_r2.append(r2(Y[:, k], c0 + Th @ w))
-            results[key] = dict(models=models, chosen=chosen, cv=cv, cv_lin=cv_lin,
-                                fit_r2=fit_r2, n=len(X), how=how, bouts=bouts, X=X)
+            results[(n, DIRS[d])] = R
 
     if not results:
         raise SystemExit("Nothing to fit.")
