@@ -399,7 +399,8 @@ def main():
                     a_.text(q, r_, f"{v:.2f}", ha="center", va="center", fontsize=7)
         a_.set(xticks=range(len(cols)), yticks=range(len(active)),
                yticklabels=[labels[q] for q in active])
-        a_.set_xticklabels([f"{n}\n{d}" for n, d in cols], fontsize=8)
+        short = {"forward": "fwd", "backward": "bwd"}
+        a_.set_xticklabels([f"{n}\n{short.get(d, d)}" for n, d in cols], fontsize=8)
         a_.set_title(f"da{k+1}/dt", fontsize=10)
     fig.suptitle("SINDy coefficients (blank = term not selected)", fontsize=11)
     fig.tight_layout()
