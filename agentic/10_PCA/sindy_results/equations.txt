@@ -1,68 +1,94 @@
 Discovered equations (units: amplitude per second)
+Threshold rule: sparsest within 1 SE of the best held-out R^2. CV = mean held-out R^2 +/- SE across folds.
+Bootstrap: 200 resamples of whole worms, refit at the chosen threshold.
 [N2 / forward]  n=76100 frames, CV: leave-one-worm-out
-  da1/dt = +0.103 -0.170 a2 -0.878 a3 +1.437 a4 -0.013 a1^2 a4 +0.034 a1 a4^2 +0.031 a2^2 a4 +0.013 a3^3 +0.059 a3 a4^2 -0.076 a4^3
-      9 terms, threshold 0.07, R^2 fit 0.602, CV 0.160 (linear model CV 0.160)
+  da1/dt = +0.104 -0.691 a3 +1.200 a4
+      2 terms, threshold 0.3, R^2 fit 0.551, CV 0.134 +/- 0.210 (linear model CV 0.160)
+      robust (95% bootstrap interval excludes 0): a3 [-0.82, -0.48]
   da2/dt = -0.035 +1.117 a3
-      1 terms, threshold 0.3, R^2 fit 0.600, CV 0.130 (linear model CV 0.080)
-  da3/dt = -0.135 +0.697 a1 -1.510 a2 +0.175 a3 -1.236 a4 -0.022 a1 a4 +0.018 a2^2 +0.046 a2 a4 +0.029 a4^2 -0.011 a1^3 +0.020 a1^2 a2 -0.004 a1^2 a3 +0.031 a1^2 a4 -0.027 a1 a2^2 +0.019 a1 a2 a3 -0.037 a1 a2 a4 -0.009 a1 a3^2 -0.073 a1 a4^2 +0.031 a2^3 -0.011 a2^2 a3 +0.080 a2^2 a4 +0.020 a2 a3^2 -0.024 a2 a3 a4 +0.109 a2 a4^2 -0.015 a3^3 +0.020 a3^2 a4 +0.073 a4^3
-      26 terms, threshold 0.02, R^2 fit 0.661, CV 0.208 (linear model CV 0.126)
-  da4/dt = -0.020 -0.499 a1 +0.834 a2 +0.497 a3 +0.007 a1^3 -0.026 a1^2 a2 +0.036 a1 a2^2 -0.032 a2^3 -0.040 a2^2 a3 -0.041 a2 a3^2 -0.032 a3^3
-      10 terms, threshold 0.15, R^2 fit 0.326, CV 0.104 (linear model CV 0.004)
+      1 terms, threshold 0.3, R^2 fit 0.600, CV 0.130 +/- 0.271 (linear model CV 0.080)
+      robust (95% bootstrap interval excludes 0): a3 [+0.76, +1.32]
+  da3/dt = -0.065 -1.049 a2
+      1 terms, threshold 0.3, R^2 fit 0.467, CV 0.171 +/- 0.159 (linear model CV 0.126)
+      robust (95% bootstrap interval excludes 0): a2 [-1.26, -0.67]
+  da4/dt = -0.026 -0.529 a1 +0.578 a2 +0.296 a3 +0.008 a1^3 -0.025 a1^2 a2 +0.028 a1 a2^2 -0.020 a2^3 -0.022 a3^3
+      8 terms, threshold 0.2, R^2 fit 0.295, CV 0.070 +/- 0.103 (linear model CV 0.004)
+      robust (95% bootstrap interval excludes 0): a1 [-0.61, -0.17]
 
 [N2 / backward]  n=31268 frames, CV: leave-one-worm-out
-  da1/dt = +0.002 -0.128 a1 +0.221 a2 +0.913 a3 -0.667 a4 +0.068 a1 a2 a4 +0.016 a2^3 -0.069 a2^2 a4 -0.156 a2 a4^2 -0.020 a3^3 -0.075 a3 a4^2 +0.107 a4^3
-      11 terms, threshold 0.1, R^2 fit 0.391, CV 0.179 (linear model CV 0.155)
+  da1/dt = -0.002 +0.581 a3
+      1 terms, threshold 0.3, R^2 fit 0.177, CV 0.163 +/- 0.063 (linear model CV 0.155)
+      robust (95% bootstrap interval excludes 0): a3 [+0.35, +0.85]
   da2/dt = -0.012 -1.067 a3
-      1 terms, threshold 0.3, R^2 fit 0.497, CV 0.360 (linear model CV 0.364)
+      1 terms, threshold 0.3, R^2 fit 0.497, CV 0.360 +/- 0.072 (linear model CV 0.364)
+      robust (95% bootstrap interval excludes 0): a3 [-1.32, -0.79]
   da3/dt = +0.099 +1.226 a2
-      1 terms, threshold 0.3, R^2 fit 0.489, CV 0.401 (linear model CV 0.415)
-  da4/dt = -0.014 -0.446 a2 -0.398 a3 +0.522 a4 -0.003 a1^3 +0.029 a1 a2 a3 +0.042 a1 a2 a4 +0.017 a1 a3^2 +0.032 a2^3 +0.033 a2^2 a3 -0.040 a2^2 a4 +0.020 a2 a3^2 +0.014 a3^3 +0.038 a3 a4^2 -0.037 a4^3
-      14 terms, threshold 0.07, R^2 fit 0.167, CV 0.089 (linear model CV 0.026)
+      1 terms, threshold 0.3, R^2 fit 0.489, CV 0.401 +/- 0.068 (linear model CV 0.415)
+      robust (95% bootstrap interval excludes 0): a2 [+0.88, +1.55]
+  da4/dt = -0.014 -0.372 a2 -0.200 a3 +0.416 a4 +0.034 a1 a2 a3 +0.037 a1 a2 a4 +0.030 a2^3 +0.025 a2^2 a3 -0.041 a2^2 a4
+      8 terms, threshold 0.1, R^2 fit 0.142, CV 0.070 +/- 0.041 (linear model CV 0.026)
+      robust (95% bootstrap interval excludes 0): a2 [-0.93, -0.20], a4 [+0.20, +0.69], a2^3 [+0.02, +0.06]
 
 [unc-4 / forward]  n=32229 frames, CV: leave-one-worm-out
   da1/dt = -0.052 +0.109 a1 +0.105 a2 -0.309 a3 +0.201 a4 -0.016 a1 a2 a3 -0.006 a2^3 +0.014 a2^2 a4 -0.014 a2 a3^2 +0.034 a2 a3 a4 -0.012 a2 a4^2 +0.010 a4^3
-      11 terms, threshold 0.07, R^2 fit 0.386, CV 0.299 (linear model CV 0.285)
-  da2/dt = +0.010 +0.070 a1 -0.072 a2 +0.434 a3 -0.047 a4 +0.001 a1^3 -0.003 a1^2 a2 +0.003 a1^2 a3 +0.005 a1 a2^2 +0.009 a1 a2 a3 -0.012 a1 a3 a4 -0.006 a2^2 a4 -0.012 a2 a3 a4
-      12 terms, threshold 0.05, R^2 fit 0.689, CV 0.591 (linear model CV 0.597)
-  da3/dt = -0.025 +0.141 a1 -0.444 a2 -0.150 a4
-      3 terms, threshold 0.15, R^2 fit 0.616, CV 0.488 (linear model CV 0.491)
-  da4/dt = -0.109 -0.055 a1 +0.493 a2 -0.076 a4 -0.030 a1 a3 +0.025 a3 a4 +0.020 a4^2 -0.004 a1^2 a2 -0.004 a1^2 a3 -0.019 a1 a2 a3 -0.004 a1 a3^2 +0.009 a1 a3 a4 -0.012 a2^3 -0.004 a2^2 a3 -0.013 a2 a3^2 +0.022 a2 a3 a4 +0.010 a2 a4^2 -0.005 a3^2 a4
-      17 terms, threshold 0.03, R^2 fit 0.215, CV 0.149 (linear model CV 0.113)
+      11 terms, threshold 0.07, R^2 fit 0.386, CV 0.299 +/- 0.024 (linear model CV 0.285)
+      robust (95% bootstrap interval excludes 0): a1 [+0.06, +0.14], a3 [-0.38, -0.19], a2^3 [-0.01, -0.00], a2^2 a4 [+0.01, +0.03], a2 a3^2 [-0.02, -0.01], a2 a3 a4 [+0.02, +0.04]
+  da2/dt = +0.012 +0.092 a1 -0.084 a2 +0.440 a3
+      3 terms, threshold 0.1, R^2 fit 0.659, CV 0.577 +/- 0.032 (linear model CV 0.597)
+      robust (95% bootstrap interval excludes 0): a3 [+0.36, +0.50]
+  da3/dt = -0.050 -0.446 a2
+      1 terms, threshold 0.3, R^2 fit 0.531, CV 0.434 +/- 0.052 (linear model CV 0.491)
+      robust (95% bootstrap interval excludes 0): a2 [-0.52, -0.36]
+  da4/dt = -0.058 -0.081 a1 +0.472 a2 -0.095 a4 -0.024 a1 a3 -0.020 a1 a2 a3 -0.011 a2^3 -0.012 a2 a3^2 +0.024 a2 a3 a4
+      8 terms, threshold 0.07, R^2 fit 0.198, CV 0.135 +/- 0.028 (linear model CV 0.113)
+      robust (95% bootstrap interval excludes 0): a2 [+0.44, +0.56], a1 a2 a3 [-0.03, -0.01], a2^3 [-0.02, -0.01], a2 a3^2 [-0.02, -0.01]
 
 [unc-4 / backward]  n=10928 frames, CV: leave-one-worm-out
   da1/dt = +0.003 -0.509 a2 +0.021 a2^3
-      2 terms, threshold 0.3, R^2 fit 0.173, CV -0.088 (linear model CV -0.188)
-  da2/dt = -0.015 +0.148 a2 -0.351 a3 +0.001 a1^3 -0.005 a1 a2^2 -0.010 a1 a3 a4 +0.006 a1 a4^2 -0.004 a2^3 -0.007 a2^2 a3 -0.012 a2 a3^2 +0.012 a2 a3 a4
-      10 terms, threshold 0.1, R^2 fit 0.634, CV 0.459 (linear model CV 0.446)
-  da3/dt = -0.049 +0.435 a2 +0.069 a4 +0.002 a1^3 -0.006 a1^2 a2 -0.007 a1^2 a4 +0.013 a1 a2 a4 +0.010 a3^2 a4
-      7 terms, threshold 0.1, R^2 fit 0.570, CV 0.437 (linear model CV 0.438)
-  da4/dt = -0.020 -0.080 a1 -0.301 a2 +0.409 a3 +0.009 a1 a2^2 +0.029 a1 a2 a3 -0.020 a1 a2 a4 +0.008 a2^3 -0.027 a2^2 a3 +0.025 a2^2 a4 -0.021 a3^3 +0.026 a3^2 a4 -0.023 a3 a4^2
-      12 terms, threshold 0.15, R^2 fit 0.240, CV 0.095 (linear model CV -0.010)
+      2 terms, threshold 0.3, R^2 fit 0.173, CV -0.088 +/- 0.111 (linear model CV -0.188)
+      robust (95% bootstrap interval excludes 0): none
+  da2/dt = -0.079 -0.403 a3
+      1 terms, threshold 0.3, R^2 fit 0.578, CV 0.437 +/- 0.051 (linear model CV 0.446)
+      robust (95% bootstrap interval excludes 0): a3 [-0.42, -0.38]
+  da3/dt = -0.099 +0.410 a2
+      1 terms, threshold 0.3, R^2 fit 0.503, CV 0.408 +/- 0.059 (linear model CV 0.438)
+      robust (95% bootstrap interval excludes 0): a2 [+0.37, +0.47]
+  da4/dt = +0.002 -0.340 a2 +0.366 a3 +0.025 a1 a2 a3 -0.020 a1 a2 a4 +0.013 a2^3 -0.026 a2^2 a3 +0.030 a2^2 a4 -0.014 a3^3
+      8 terms, threshold 0.2, R^2 fit 0.214, CV 0.053 +/- 0.056 (linear model CV -0.010)
+      robust (95% bootstrap interval excludes 0): none
 
 [unc-7 / forward]  n=62962 frames, CV: leave-one-worm-out
   da1/dt = +0.122 +0.131 a1 +0.283 a2 -0.911 a3 +0.312 a4 -0.057 a1 a2 a3 -0.021 a2^3 +0.042 a2^2 a3 +0.043 a2^2 a4 -0.067 a2 a3^2 +0.102 a2 a3 a4 +0.041 a3^3
-      11 terms, threshold 0.07, R^2 fit 0.252, CV 0.216 (linear model CV 0.167)
-  da2/dt = +0.040 -0.150 a2 +0.695 a3 +0.005 a1^3 -0.017 a1^2 a2 +0.029 a1^2 a3 +0.025 a1 a2^2 +0.058 a1 a3^2 +0.014 a3^3
-      8 terms, threshold 0.07, R^2 fit 0.513, CV 0.472 (linear model CV 0.440)
-  da3/dt = -0.034 +0.186 a1 -0.734 a2 +0.119 a3 -0.133 a4 -0.017 a1^2 a2 +0.019 a1^2 a3 +0.014 a1^2 a4 +0.022 a1 a2^2 +0.018 a1 a3^2 -0.051 a1 a3 a4 -0.044 a1 a4^2 -0.027 a2^2 a3 -0.045 a2 a3 a4 -0.014 a3^3 -0.039 a3^2 a4
-      15 terms, threshold 0.05, R^2 fit 0.429, CV 0.372 (linear model CV 0.333)
+      11 terms, threshold 0.07, R^2 fit 0.252, CV 0.216 +/- 0.019 (linear model CV 0.167)
+      robust (95% bootstrap interval excludes 0): a3 [-1.02, -0.73]
+  da2/dt = +0.042 -0.169 a2 +0.759 a3 -0.012 a1^2 a2 +0.030 a1^2 a3 +0.028 a1 a2^2 +0.061 a1 a3^2
+      6 terms, threshold 0.1, R^2 fit 0.503, CV 0.464 +/- 0.022 (linear model CV 0.440)
+      robust (95% bootstrap interval excludes 0): a2 [-0.23, -0.14], a3 [+0.62, +0.82], a1^2 a3 [+0.02, +0.04], a1 a3^2 [+0.04, +0.08]
+  da3/dt = -0.024 +0.160 a1 -0.707 a2 -0.019 a1^2 a2 +0.020 a1^2 a3 +0.025 a1 a2^2 +0.028 a1 a3^2 -0.058 a1 a3 a4 -0.036 a1 a4^2 -0.055 a3^2 a4
+      9 terms, threshold 0.07, R^2 fit 0.417, CV 0.359 +/- 0.036 (linear model CV 0.333)
+      robust (95% bootstrap interval excludes 0): a1 [+0.11, +0.28], a2 [-0.80, -0.66], a1^2 a2 [-0.02, -0.01], a1 a4^2 [-0.06, -0.03]
   da4/dt = +0.021 -0.108 a1 +0.675 a2 -0.281 a3 -0.018 a1^2 a3 -0.026 a1 a3^2 +0.052 a1 a3 a4 -0.020 a2^3 -0.038 a2 a3^2
-      8 terms, threshold 0.05, R^2 fit 0.142, CV 0.111 (linear model CV 0.087)
+      8 terms, threshold 0.05, R^2 fit 0.142, CV 0.111 +/- 0.007 (linear model CV 0.087)
+      robust (95% bootstrap interval excludes 0): a2 [+0.57, +0.72], a3 [-0.43, -0.15], a2^3 [-0.03, -0.01]
 
 [unc-7 / backward]  n=52559 frames, CV: leave-one-worm-out
   da1/dt = -0.005 -0.388 a2 +0.790 a3 -0.017 a1^2 a3 +0.075 a1 a2 a4 -0.036 a1 a3^2 +0.033 a2^3 -0.034 a2^2 a3 -0.044 a2^2 a4 +0.068 a2 a3 a4 -0.095 a2 a4^2 -0.052 a3^3
-      11 terms, threshold 0.07, R^2 fit 0.174, CV 0.129 (linear model CV 0.051)
+      11 terms, threshold 0.07, R^2 fit 0.174, CV 0.129 +/- 0.025 (linear model CV 0.051)
+      robust (95% bootstrap interval excludes 0): a2 [-0.50, -0.24], a3 [+0.64, +0.91], a2^3 [+0.02, +0.05], a3^3 [-0.07, -0.04]
   da2/dt = -0.017 -0.837 a3
-      1 terms, threshold 0.3, R^2 fit 0.457, CV 0.423 (linear model CV 0.421)
-  da3/dt = +0.005 -0.191 a1 +1.015 a2 +0.249 a4 +0.007 a1^3 +0.016 a1^2 a2 -0.038 a1 a2^2 +0.042 a3^2 a4
-      7 terms, threshold 0.07, R^2 fit 0.443, CV 0.384 (linear model CV 0.362)
+      1 terms, threshold 0.3, R^2 fit 0.457, CV 0.423 +/- 0.022 (linear model CV 0.421)
+      robust (95% bootstrap interval excludes 0): a3 [-0.95, -0.74]
+  da3/dt = +0.012 +0.962 a2 +0.353 a4 +0.025 a1^2 a2 -0.050 a1 a2^2
+      4 terms, threshold 0.15, R^2 fit 0.427, CV 0.356 +/- 0.035 (linear model CV 0.362)
+      robust (95% bootstrap interval excludes 0): a2 [+0.76, +1.16]
   da4/dt = -0.015 -0.522 a2 +0.151 a4 -0.009 a1^3 +0.054 a1 a2 a4 +0.046 a2^3 -0.021 a3^3
-      6 terms, threshold 0.07, R^2 fit 0.089, CV 0.052 (linear model CV -0.005)
+      6 terms, threshold 0.07, R^2 fit 0.089, CV 0.052 +/- 0.014 (linear model CV -0.005)
+      robust (95% bootstrap interval excludes 0): a2 [-0.62, -0.41], a1^3 [-0.01, -0.01], a2^3 [+0.03, +0.06], a3^3 [-0.05, -0.02]
 
 Long-run behaviour of each model (60 s from the data's median radius, phase 0):
-        N2 / forward : diverges after 8.5 s
-        N2 / backward: sustained wave: -0.182 cycles/s, radius 2.97 (data 2.79)
-     unc-4 / forward : diverges after 22.2 s
-     unc-4 / backward: diverges after 26.9 s
-     unc-7 / forward : sustained wave: +0.053 cycles/s, radius 3.86 (data 1.69)
-     unc-7 / backward: diverges after 18.3 s
+        N2 / forward : diverges after 6.5 s
+        N2 / backward: diverges after 34.5 s
+     unc-4 / forward : diverges after 30.8 s
+     unc-4 / backward: diverges after 47.1 s
+     unc-7 / forward : diverges after 58.1 s
+     unc-7 / backward: diverges after 38.1 s

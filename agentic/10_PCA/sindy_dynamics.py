@@ -14,8 +14,12 @@ forced to zero by sequentially thresholded least squares (STLSQ), so each
 equation keeps only the terms the data needs.
 
 How sparse? Per equation, the threshold is chosen by leave-one-worm-out
-cross-validation: the sparsest model whose held-out R^2 is within --tol of the
-best one. Thresholds act on standardised coefficients (target change in SDs
+cross-validation: the sparsest model whose held-out R^2 is within one standard
+error (across left-out worms) of the best one (--select tol: within --tol).
+
+Which coefficients are reliable? A worm bootstrap (--n-boot) refits each
+equation on resamples of whole worms at the chosen threshold and reports, per
+term, how often it is kept and a 95% interval for its coefficient. Thresholds act on standardised coefficients (target change in SDs
 per SD of the term), so they are comparable across terms and strains.
 
 Validation, besides held-out R^2:
@@ -226,9 +230,13 @@ def add_sindy_args(ap):
                          "(default 0.1)")
     ap.add_argument("--lambdas", default="0,0.01,0.02,0.03,0.05,0.07,0.1,0.15,0.2,0.3",
                     help="thresholds (on standardised coefficients) to try")
+    ap.add_argument("--select", choices=["1se", "tol"], default="1se",
+                    help="threshold rule: '1se' = sparsest model whose held-out R^2 "
+                         "is within one standard error (across left-out worms) of "
+                         "the best; 'tol' = within --tol of the best (default 1se)")
     ap.add_argument("--tol", type=float, default=0.01,
-                    help="pick the sparsest model with CV R^2 >= best - tol "
-                         "(default 0.01)")
+                    help="with --select tol: pick the sparsest model with CV R^2 >= "
+                         "best - tol (default 0.01)")
     ap.add_argument("--min-fold", type=int, default=300,
                     help="a worm needs this many frames to be its own CV fold "
                          "(default 300)")
@@ -252,6 +260,7 @@ def fit_one(worms_n, d, nm, terms, lambdas, args):
                 for Xtr, Ytr, Xte, Yte in folds]
 
     cv = np.full((nm, len(lambdas)), np.nan)
+    cv_se = np.full((nm, len(lambdas)), np.nan)   # SE of the mean over folds
     cv_lin = np.zeros(nm)
     lin = [q for q, c in enumerate(terms) if len(c) == 1]
     for k in range(nm):
@@ -260,7 +269,11 @@ def fit_one(worms_n, d, nm, terms, lambdas, args):
             for Thtr, Ytr, Thte, Yte in Th_folds:
                 c0, w, _ = stlsq(Thtr, Ytr[:, k], lam)
                 sc.append(r2(Yte[:, k], c0 + Thte @ w))
+            sc = np.array(sc, float)
             cv[k, li] = np.nanmean(sc)
+            nf = np.isfinite(sc).sum()
+            if nf > 1:
+                cv_se[k, li] = np.nanstd(sc, ddof=1) / np.sqrt(nf)
         # linear baseline (degree-1 terms only, no thresholding)
         sc = []
         for Thtr, Ytr, Thte, Yte in Th_folds:
@@ -271,15 +284,50 @@ def fit_one(worms_n, d, nm, terms, lambdas, args):
     Th = library(X, terms)
     models, chosen, fit_r2 = [], [], []
     for k in range(nm):
-        best = np.nanmax(cv[k])
-        ok = [li for li in range(len(lambdas)) if cv[k, li] >= best - args.tol]
+        b = int(np.nanargmax(cv[k]))
+        if args.select == "1se" and np.isfinite(cv_se[k, b]):
+            cut = cv[k, b] - cv_se[k, b]
+        else:
+            cut = cv[k, b] - args.tol
+        ok = [li for li in range(len(lambdas)) if cv[k, li] >= cut]
         li = max(ok, key=lambda q: lambdas[q])
         c0, w, _ = stlsq(Th, Y[:, k], lambdas[li])
         models.append((c0, w))
         chosen.append(li)
         fit_r2.append(r2(Y[:, k], c0 + Th @ w))
-    return dict(models=models, chosen=chosen, cv=cv, cv_lin=cv_lin,
-                fit_r2=fit_r2, n=len(X), how=how, bouts=bouts, X=X)
+    return dict(models=models, chosen=chosen, cv=cv, cv_se=cv_se, cv_lin=cv_lin,
+                fit_r2=fit_r2, n=len(X), how=how, bouts=bouts, X=X, groups=groups)
+
+
+def bootstrap_worms(R, terms, lambdas, n_boot, seed=0):
+    """
+    Refit every equation on n_boot resamples of whole worms (drawn with
+    replacement), each at the threshold chosen for that equation on the full
+    data. Returns W (n_boot, n_eq, n_terms), the coefficients of every refit
+    (0 = term dropped), or None with fewer than 3 worms.
+    """
+    groups = [g for g in R["groups"] if len(g[0])]
+    if len(groups) < 3 or n_boot <= 0:
+        return None
+    Ths = [library(g[0], terms) for g in groups]
+    nm = groups[0][1].shape[1]
+    rng = np.random.default_rng(seed)
+    W = np.zeros((n_boot, nm, len(terms)))
+    for b in range(n_boot):
+        pick = rng.integers(0, len(groups), len(groups))
+        Th = np.vstack([Ths[q] for q in pick])
+        Y = np.vstack([groups[q][1] for q in pick])
+        for k in range(nm):
+            W[b, k] = stlsq(Th, Y[:, k], lambdas[R["chosen"][k]])[1]
+    return W
+
+
+def stability(W):
+    """Inclusion probability and 95% percentile interval of each coefficient."""
+    inc = (W != 0).mean(axis=0)
+    lo, hi = np.percentile(W, [2.5, 97.5], axis=0)
+    robust = (lo > 0) | (hi < 0)          # interval excludes zero
+    return inc, lo, hi, robust
 
 
 # ---------------------------------------------------------------- main
@@ -290,6 +338,9 @@ def main():
     add_common_args(ap)
     add_sindy_args(ap)
     ap.add_argument("--sim-examples", type=int, default=3)
+    ap.add_argument("--n-boot", type=int, default=200,
+                    help="worm bootstrap resamples for coefficient stability "
+                         "(default 200; 0 = skip)")
     ap.add_argument("--out", default="sindy_results")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -318,6 +369,12 @@ def main():
     if not results:
         raise SystemExit("Nothing to fit.")
 
+    if args.n_boot > 0:
+        print(f"\nWorm bootstrap: {args.n_boot} resamples per strain/direction ...")
+    for key, R in results.items():
+        R["boot"] = bootstrap_worms(R, terms, lambdas, args.n_boot)
+        R["stab"] = stability(R["boot"]) if R["boot"] is not None else None
+
     # ---- equations
     lines = []
     for (n, dname), R in results.items():
@@ -328,11 +385,23 @@ def main():
                                       for q in np.flatnonzero(w)]
             lam = lambdas[R["chosen"][k]]
             lines.append(f"  da{k+1}/dt = " + " ".join(parts))
+            li = R["chosen"][k]
             lines.append(f"      {np.count_nonzero(w)} terms, threshold {lam}, "
                          f"R^2 fit {R['fit_r2'][k]:.3f}, "
-                         f"CV {R['cv'][k, R['chosen'][k]]:.3f} "
+                         f"CV {R['cv'][k, li]:.3f} +/- {R['cv_se'][k, li]:.3f} "
                          f"(linear model CV {R['cv_lin'][k]:.3f})")
+            if R["stab"] is not None:
+                inc, lo, hi, rob = (s[k] for s in R["stab"])
+                keep = [q for q in np.flatnonzero(w) if rob[q]]
+                lines.append("      robust (95% bootstrap interval excludes 0): " +
+                             (", ".join(f"{labels[q]} [{lo[q]:+.2f}, {hi[q]:+.2f}]"
+                                        for q in keep) if keep else "none"))
     text = "\n".join(lines)
+    rule = ("sparsest within 1 SE of the best held-out R^2" if args.select == "1se"
+            else f"sparsest within {args.tol} of the best held-out R^2")
+    text = (f"\nThreshold rule: {rule}. CV = mean held-out R^2 +/- SE across folds." +
+            (f"\nBootstrap: {args.n_boot} resamples of whole worms, refit at the "
+             "chosen threshold." if args.n_boot > 0 else "") + text)
     print("\nDiscovered equations (units: amplitude per second)" + text)
 
     # ---- long-run behaviour and bout replays
@@ -383,6 +452,58 @@ def main():
                 if any(v != 0 for v in vals):
                     wr.writerow([f"da{k+1}/dt", lab] + vals)
 
+    # ---- bootstrap stability: table and figure
+    boot = {c: R for c, R in results.items() if R["stab"] is not None}
+    p_stab = p_stab_csv = None
+    if boot:
+        p_stab_csv = os.path.join(args.out, "sindy_bootstrap.csv")
+        with open(p_stab_csv, "w", newline="") as fh:
+            wr = csv.writer(fh)
+            wr.writerow(["strain", "direction", "equation", "term", "coef_full_fit",
+                         "inclusion_prob", "ci95_lo", "ci95_hi", "robust"])
+            for (n, dname), R in boot.items():
+                inc, lo, hi, rob = R["stab"]
+                for k in range(nm):
+                    w = R["models"][k][1]
+                    for q, lab in enumerate(labels):
+                        if w[q] != 0 or inc[k, q] > 0:
+                            wr.writerow([n, dname, f"da{k+1}/dt", lab, w[q],
+                                         inc[k, q], lo[k, q], hi[k, q], bool(rob[k, q])])
+
+        cols_b = list(boot)
+        fig, ax = plt.subplots(1, nm, figsize=(3.2 * nm + 1.5, 9), squeeze=False)
+        im = None
+        for k in range(nm):
+            active = [q for q in range(len(terms))
+                      if any(boot[c]["models"][k][1][q] != 0
+                             or boot[c]["stab"][0][k, q] >= 0.2 for c in cols_b)]
+            a_ = ax[0, k]
+            if active:
+                M = np.array([[boot[c]["stab"][0][k, q] for c in cols_b] for q in active])
+                im = a_.imshow(M, cmap="Greens", vmin=0, vmax=1, aspect="auto")
+                for r_, q in enumerate(active):
+                    for c_, c in enumerate(cols_b):
+                        v = boot[c]["models"][k][1][q]
+                        star = "*" if boot[c]["stab"][3][k, q] else ""
+                        if v != 0 or star:
+                            a_.text(c_, r_, f"{v:.2f}{star}", ha="center", va="center",
+                                    fontsize=7,
+                                    color="w" if M[r_, c_] > 0.6 else "k")
+            short = {"forward": "fwd", "backward": "bwd"}
+            a_.set(xticks=range(len(cols_b)), yticks=range(len(active)),
+                   yticklabels=[labels[q] for q in active])
+            a_.set_xticklabels([f"{n}\n{short.get(d, d)}" for n, d in cols_b], fontsize=8)
+            a_.set_title(f"da{k+1}/dt", fontsize=10)
+        if im is not None:
+            fig.colorbar(im, ax=ax.ravel().tolist(), shrink=0.5,
+                         label="inclusion probability (worm bootstrap)")
+        fig.suptitle(f"Coefficient stability over {args.n_boot} worm resamples  "
+                     "(colour: how often the term is kept; number: full-data "
+                     "coefficient; * = 95% interval excludes 0)", fontsize=10)
+        p_stab = os.path.join(args.out, "sindy_stability.png")
+        fig.savefig(p_stab, dpi=130)
+        plt.close(fig)
+
     # ---- figure: coefficients per equation
     cols = list(results)
     fig, ax = plt.subplots(1, nm, figsize=(3.2 * nm + 1, 9), squeeze=False)
@@ -417,10 +538,14 @@ def main():
                           linestyle="-" if fwd else (0, (4, 2)),
                           marker="." if fwd else "x", ms=5 if fwd else 4,
                           label=f"{key[0]} {key[1]}")
+            ax[0, k].fill_between(lambdas, R["cv"][k] - R["cv_se"][k],
+                                  R["cv"][k] + R["cv_se"][k], color=col,
+                                  alpha=0.10 if fwd else 0.06, lw=0)
             li = R["chosen"][k]
             ax[0, k].plot(lambdas[li], R["cv"][k, li], "o", color=col, mfc="none", ms=9)
-        ax[0, k].set(xlabel="threshold (standardised)", ylabel="held-out R²",
-                     title=f"da{k+1}/dt (circle = chosen)")
+        ax[0, k].set(xlabel="threshold (standardised)", ylabel="held-out R²")
+        ax[0, k].set_title(f"da{k+1}/dt\n(circle = chosen; band = ±1 SE across "
+                           "left-out worms)", fontsize=9)
         ax[0, k].grid(alpha=0.3)
     ax[0, 0].legend(fontsize=7, handlelength=4.5)
     fig.tight_layout()
@@ -474,7 +599,8 @@ def main():
         wr.writerows(summary_rows)
     print(f"\nSaved {os.path.join(args.out, 'equations.txt')}\n      "
           f"{os.path.join(args.out, 'coefficients.csv')}\n      {p1}\n      {p2}\n"
-          f"      {p3}\n      {os.path.join(args.out, 'summary.csv')}")
+          f"      {p3}\n      {os.path.join(args.out, 'summary.csv')}"
+          + (f"\n      {p_stab}\n      {p_stab_csv}" if p_stab else ""))
 
 
 if __name__ == "__main__":
