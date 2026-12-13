@@ -13,8 +13,7 @@ Robnik & Seljak (MCLMC); update formulas match the BlackJAX implementation.
 The step-size / L tuning here is a simplified version of the paper's scheme.
 """
 import numpy as np
-import jax, jax.numpy as jnp
-from numpyro.infer import MCMC, NUTS, HMC
+import jax.numpy as jnp
 
 LAMBDA_MN = 0.1931833275037836  # minimal-norm (Omelyan) integrator coefficient
 
@@ -254,7 +253,7 @@ def mean_and_error(series):
 
 
 # ----------------------------------------------------------------------------
-# HMC
+# Same action in JAX (for NUTS / BlackJAX, which need autodiff)
 # ----------------------------------------------------------------------------
 
 def make_action(L, lam, m2=-4.0):
@@ -269,22 +268,8 @@ def make_action(L, lam, m2=-4.0):
 # Demo
 # ----------------------------------------------------------------------------
 if __name__ == "__main__":
-    # HMC
-
-    print("=== HMC Comparison: Gaussian field (lam = 4.5, m2 = -4.0) ===")
-
-    L, lam = 16, 4.5
-    kernel = NUTS(potential_fn=make_action(L, lam))   # or HMC(potential_fn=..., num_steps=30)
-    mcmc = MCMC(kernel, num_warmup=500, num_samples=5000)
-    x0 = jax.random.normal(jax.random.PRNGKey(1), (L * L,))
-    mcmc.run(jax.random.PRNGKey(0), init_params=x0, extra_fields=("num_steps",))
-
-    phi = mcmc.get_samples()                               # shape (5000, L*L)
-    n_grads = mcmc.get_extra_fields()["num_steps"].sum()   # gradient evals while sampling
-
-
-    # MCLMC
-
+    # NUTS comparison (same b2 metric, ground truth from long NUTS runs) and the
+    # BlackJAX cross-check live in benchmark_phi4.py.
 
     Lsize = 16
     d = Lsize**2
