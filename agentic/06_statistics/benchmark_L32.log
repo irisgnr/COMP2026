@@ -1,0 +1,9 @@
+
+=== Step 2: MCLMC vs NUTS on interacting phi^4 (L = 32, m2 = -4.0) ===
+               -- sampling only --      -- incl. tuning/warmup -- 
+  lam seed     MCLMC      NUTS   ratio     MCLMC      NUTS   ratio NUTS steps    eps      L  time
+ 6.00  reference: 16 x 20000 NUTS samples, tau(k=0) = 7 samples, rel. error of k=0 mode ~ 0.006  [1040s]
+ 6.00    0    0.2500    0.0333     7.5    0.0625    0.0082     7.6       34.5   6.49  28.23  342s
+ 5.00  reference: 16 x 20000 NUTS samples, tau(k=0) = 24 samples, rel. error of k=0 mode ~ 0.011  [2021s]
+ 5.00    0    0.2101    0.0255     8.2    0.0597    0.0074     8.1       43.9   6.70  47.99  701s
+exit 127
