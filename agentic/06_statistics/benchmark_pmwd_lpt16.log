@@ -1,0 +1,32 @@
+pmwd 16^3 x 4.0 Mpc/h, lpt, d = 4098, noise std/voxel 2.147, Fourier preconditioning; truth Omega_m = 0.3, sigma_8 = 0.8; 4 chains
+power bins k [h/Mpc]: [0.09 0.2  0.35 0.5  0.7  0.9  1.4 ], rfft modes per bin [ 22  85 190 534 807 665]; burn-in 10%  [4s setup]
+  mclmc chain 0: eps 8.16, L 84.6, <dE^2>/d 3.5e-05; Om 0.266, s8 0.965; grads 20000 + tuning 5000  [101s]
+  mclmc chain 1: eps 9.84, L 82.4, <dE^2>/d 3.9e-04; Om 0.237, s8 0.979; grads 20000 + tuning 5000  [204s]
+  mclmc chain 2: eps 9.84, L 84.8, <dE^2>/d 5.5e-04; Om 0.260, s8 0.998; grads 20000 + tuning 5000  [305s]
+  mclmc chain 3: eps 8.34, L 83.9, <dE^2>/d 3.7e-05; Om 0.253, s8 0.966; grads 20000 + tuning 5000  [406s]
+  amclmc chain 0: eps 3.14, L 50.3, accept 0.90, steps/proposal 15.6; Om 0.260, s8 0.949; grads 39054 + tuning 39006  [299s]
+  amclmc chain 1: eps 2.39, L 38.2, accept 0.93, steps/proposal 16.3; Om 0.287, s8 0.942; grads 40736 + tuning 54460  [660s]
+  amclmc chain 2: eps 2.76, L 44.2, accept 0.91, steps/proposal 15.8; Om 0.260, s8 0.937; grads 39594 + tuning 38536  [949s]
+  amclmc chain 3: eps 2.63, L 42.1, accept 0.92, steps/proposal 15.6; Om 0.262, s8 0.940; grads 39030 + tuning 31016  [1207s]
+  nuts chain 0: grads/sample 127.0; Om 0.249, s8 0.960; grads 254000 + tuning 92683  [838s]
+  nuts chain 1: grads/sample 127.0; Om 0.255, s8 0.959; grads 254000 + tuning 89890  [1661s]
+  nuts chain 2: grads/sample 127.0; Om 0.269, s8 0.952; grads 254000 + tuning 92874  [2493s]
+  nuts chain 3: grads/sample 127.0; Om 0.255, s8 0.959; grads 254000 + tuning 94113  [3359s]
+
+sampler          ESS/grad theta   ESS/grad P_s(k) worst  ESS/grad P_s(k) median  ESS(Om, s8)
+           (sampling | +tuning)    (sampling | +tuning)    (sampling | +tuning)
+mclmc      4.81e-03 |  3.85e-03     9.11e-03 |  7.29e-03     2.35e-02 |  1.88e-02   [570, 385]
+amclmc     6.59e-04 |  3.25e-04     1.14e-03 |  5.64e-04     3.88e-03 |  1.91e-03   [222, 104]
+nuts       7.86e-04 |  5.77e-04     1.22e-03 |  8.95e-04     3.19e-03 |  2.34e-03   [1210, 799]
+
+sampler                 Omega_m                sigma_8   per-chain means (Om; s8)
+mclmc    0.2540 +- 0.1002   0.9770 +- 0.1051    0.266, 0.237, 0.260, 0.253; 0.965, 0.979, 0.998, 0.966
+amclmc   0.2674 +- 0.1043   0.9419 +- 0.1082    0.260, 0.287, 0.260, 0.262; 0.949, 0.942, 0.937, 0.940
+nuts     0.2568 +- 0.1060   0.9576 +- 0.1068    0.249, 0.255, 0.269, 0.255; 0.960, 0.959, 0.952, 0.959
+
+bias check against NUTS: z = (mean - mean_NUTS) / combined MC error; sd ratio = sd / sd_NUTS
+mclmc    theta z = (-0.55, +2.96), sd ratio (0.95, 0.98);  P_s(k) bins: max |z| = 2.81, sd ratio 0.93-1.03
+amclmc   theta z = (+1.39, -1.40), sd ratio (0.98, 1.01);  P_s(k) bins: max |z| = 1.10, sd ratio 0.94-1.02
+
+saved per-step records to benchmark_pmwd_lpt16.npz; total time 4976s
+exit 0

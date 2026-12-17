@@ -6,3 +6,8 @@ sampler          ESS/grad modes         ESS/grad theta       b2 end m/t     Om m
                     b2 crossing   autocorr, worse of 2
            (sampling | +tuning)   (sampling | +tuning)
 amclmc4    1.49e-02 |  6.95e-03   2.42e-03 |  2.03e-03 1.6e-03/4.2e-03 0.199+-0.067 0.902+-0.076   eps = 8.444, L = 33.77, accept = 0.98, steps/proposal = 4.0, ESS(Om, s8) = [436. 389.]  [489s]
+amclmc16   1.46e-02 |  3.95e-03   5.81e-03 |  3.97e-03 1.7e-03/1.8e-03 0.197+-0.064 0.902+-0.072   eps = 5.887, L = 94.20, accept = 0.99, steps/proposal = 15.9, ESS(Om, s8) = [1045.  925.]  [565s]
+mclmc      3.83e-02 |  1.78e-02   8.90e-03 |  7.74e-03 1.3e-03/2.8e-02 0.196+-0.066 0.907+-0.075   eps = 9.693, L = 66.24, <dE^2>/d = 4.0e-04, ESS(Om, s8) = [789. 712.]  [269s]
+
+total time 1340s
+exit 0

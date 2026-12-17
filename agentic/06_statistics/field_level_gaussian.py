@@ -233,7 +233,10 @@ def ess_per_grad(b2, grads_cum, warm_grads):
 # Samplers
 # ----------------------------------------------------------------------------
 def run_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, desired_energy_var=5e-4,
-              diag_precond=False, eps_scale=1.0):
+              diag_precond=False, eps_scale=1.0, energy_check=False, n_check=500,
+              record=None, check_threshold=None, monitor_block=None):
+    """Unadjusted MCLMC. With E2 = None (no exact answer, e.g. the pmwd problem)
+    the b^2 tracking is skipped and record(position) is stored at every step."""
     init_key, tune_key, run_key, x_key = jax.random.split(key, 4)
     state = blackjax.mcmc.mclmc.init(prob.initial_position(x_key), prob.logdensity,
                                      init_key)
@@ -245,8 +248,77 @@ def run_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, desired_energy_var=5e-4
     # eps_scale < 1 backs the step size off from the tuned value, away from the
     # integrator's stability edge (the tuner tends to settle right at it).
     params = params._replace(step_size=params.step_size * eps_scale)
+    n_check_steps = 0
+    if energy_check:
+        # Safeguard: the tuner can settle at the integrator's stability edge,
+        # where rare huge energy errors bias the result. Run a short probe at
+        # the tuned step size and shrink it by 0.8x until the measured energy
+        # error per dimension is below the tuner's own target (or below
+        # check_threshold, if given).
+        @jax.jit
+        def probe(state, key, step_size):
+            def body(st, k):
+                st, info = kernel(k, st, prob.logdensity, params.inverse_mass_matrix,
+                                  params.L, step_size)
+                return st, info.energy_change
+            st, dE = jax.lax.scan(body, state, jax.random.split(key, n_check))
+            return st, jnp.mean(dE ** 2) / (prob.d + 2)
+        check_key, run_key = jax.random.split(run_key)
+        for i in range(10):
+            state, ev = probe(state, jax.random.fold_in(check_key, i), params.step_size)
+            n_check_steps += n_check
+            if float(ev) <= (check_threshold or desired_energy_var):
+                break
+            params = params._replace(step_size=params.step_size * 0.8)
     alg = blackjax.mclmc(prob.logdensity, L=params.L, step_size=params.step_size,
                          inverse_mass_matrix=params.inverse_mass_matrix)
+    if E2 is None and monitor_block:
+        # Block-by-block energy check during sampling: the energy error can come
+        # from rare large jumps that a short probe misses. If a block's energy
+        # error per dimension exceeds the threshold, shrink the step size by
+        # 0.8x and count everything sampled so far as warmup.
+        thr = check_threshold or desired_energy_var
+
+        @jax.jit
+        def block(st, key, step_size):
+            def body(st, k):
+                st, info = kernel(k, st, prob.logdensity, params.inverse_mass_matrix,
+                                  params.L, step_size)
+                return st, (info.energy_change, record(st.position))
+            return jax.lax.scan(body, st, jax.random.split(key, monitor_block))
+
+        recs, dEs, discarded, shrinks, b = [], [], 0, 0, 0
+        max_blocks = 3 * n_samples // monitor_block
+        while len(recs) * monitor_block < n_samples and b < max_blocks:
+            state, (dE, rec) = block(state, jax.random.fold_in(run_key, b), params.step_size)
+            b += 1
+            dE = np.asarray(dE)
+            if np.mean(dE**2) / (prob.d + 2) > thr and shrinks < 10:
+                discarded += (len(recs) + 1) * monitor_block
+                recs, dEs = [], []
+                params = params._replace(step_size=params.step_size * 0.8)
+                shrinks += 1
+                continue
+            recs.append(np.asarray(rec))
+            dEs.append(dE)
+        rec, dE = np.concatenate(recs), np.concatenate(dEs)
+        return dict(rec=rec, grads_cum=2 * np.arange(1, len(rec) + 1),
+                    warm_grads=2 * (n_tune_steps + n_check_steps + discarded),
+                    eps=float(params.step_size), L=float(params.L),
+                    energy_var=float(np.mean(dE**2) / (prob.d + 2)),
+                    shrinks=shrinks, discarded=discarded)
+    if E2 is None:
+        @jax.jit
+        def sample_rec(state, key):
+            def body(st, k):
+                st, info = alg.step(k, st)
+                return st, (info.energy_change, record(st.position))
+            return jax.lax.scan(body, state, jax.random.split(key, n_samples))[1]
+        dE, rec = map(np.asarray, sample_rec(state, run_key))
+        return dict(rec=rec, grads_cum=2 * np.arange(1, n_samples + 1),
+                    warm_grads=2 * (n_tune_steps + n_check_steps),
+                    eps=float(params.step_size), L=float(params.L),
+                    energy_var=float(np.mean(dE**2) / (prob.d + 2)))
     E2j, V2j = jnp.asarray(E2), jnp.asarray(V2)
 
     @jax.jit
@@ -264,13 +336,14 @@ def run_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, desired_energy_var=5e-4
     b2m, b2t, dE, u = map(np.asarray, sample(state, run_key))
     theta = PRIOR_LO + (PRIOR_HI - PRIOR_LO) / (1 + np.exp(-u))
     return dict(b2_modes=b2m, b2_theta=b2t, theta=theta,
-                grads_cum=2 * np.arange(1, n_samples + 1), warm_grads=2 * n_tune_steps,
+                grads_cum=2 * np.arange(1, n_samples + 1),
+                warm_grads=2 * (n_tune_steps + n_check_steps),
                 eps=float(params.step_size), L=float(params.L),
                 energy_var=float(np.mean(dE**2) / (prob.d + 2)))
 
 
 def run_adjusted_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, target_accept=0.9,
-                       n_steps=2.0):
+                       n_steps=2.0, record=None):
     """Adjusted MCLMC (Robnik et al., "MAMS"): MCLMC trajectories with a
     Metropolis accept/reject step, so integration errors cannot bias the
     result. Number of integration steps per proposal is random with mean
@@ -288,6 +361,21 @@ def run_adjusted_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, target_accept=
         state=state, rng_key=tune_key, target=target_accept,
         diagonal_preconditioning=False, target_num_integration_steps=float(n_steps))
     avg = params.L / params.step_size
+    if E2 is None:      # no exact answer: store record(position) instead of b^2
+        @jax.jit
+        def sample_rec(state, key):
+            def body(st, k):
+                st, info = kernel(rng_key=k, state=st, logdensity_fn=prob.logdensity,
+                                  step_size=params.step_size,
+                                  inverse_mass_matrix=params.inverse_mass_matrix,
+                                  integration_steps_params=(avg,))
+                return st, (info.acceptance_rate, info.num_integration_steps,
+                            record(st.position))
+            return jax.lax.scan(body, state, jax.random.split(key, n_samples))[1]
+        acc, nint, rec = map(np.asarray, sample_rec(state, run_key))
+        return dict(rec=rec, grads_cum=2 * np.cumsum(nint), warm_grads=2 * int(n_tune_int),
+                    eps=float(params.step_size), L=float(params.L),
+                    accept=float(acc.mean()), mean_steps=float(nint.mean()))
     E2j, V2j = jnp.asarray(E2), jnp.asarray(V2)
 
     @jax.jit
@@ -381,6 +469,9 @@ if __name__ == "__main__":
                          "gets the same gradient budget")
     ap.add_argument("--mclmc-eps-scale", type=float, default=1.0,
                     help="multiply the tuned MCLMC step size by this factor")
+    ap.add_argument("--energy-check", action="store_true",
+                    help="after tuning, shrink MCLMC's step size until a short probe's "
+                         "energy error is below the tuning target")
     args = ap.parse_args()
     n_chains = args.chains or (2 if args.quick else 4)
     n_samples = args.samples or (2000 if args.quick else 10000)
@@ -415,7 +506,8 @@ if __name__ == "__main__":
         for name in samplers:
             t1 = time.time()
             if name == "mclmc":
-                runs = [run_mclmc(prob, E2, V2, k, n_samples, eps_scale=args.mclmc_eps_scale)
+                runs = [run_mclmc(prob, E2, V2, k, n_samples, eps_scale=args.mclmc_eps_scale,
+                                  energy_check=args.energy_check)
                         for k in keys]
                 info = (f"eps = {np.mean([r['eps'] for r in runs]):.3f}, "
                         f"L = {np.mean([r['L'] for r in runs]):.2f}, "

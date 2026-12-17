@@ -1,0 +1,11 @@
+grid 16^3 x 4.0 Mpc/h, d = 4098, noise var/voxel = 5.13
+exact posterior: Omega_m = 0.1986 +- 0.0654, sigma_8 = 0.9031 +- 0.0739  (truth 0.3, 0.8; fine grid Om [0.100, 0.600], s8 [0.563, 1.200])  [16s]
+
+--- mode preconditioning: Fourier (P+N)/N ---
+sampler          ESS/grad modes         ESS/grad theta       b2 end m/t     Om mean+-std     s8 mean+-std  info
+                    b2 crossing   autocorr, worse of 2
+           (sampling | +tuning)   (sampling | +tuning)
+mclmc      3.99e-02 |  1.38e-02   8.18e-03 |  6.61e-03 1.2e-03/7.4e-03 0.199+-0.065 0.901+-0.072   eps = 10.186, L = 66.24, <dE^2>/d = 6.6e-06, ESS(Om, s8) = [655. 675.]  [375s]
+
+total time 391s
+exit 0
