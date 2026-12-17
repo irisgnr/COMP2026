@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eigenworms, Phase Dynamics and SINDy for C. elegans Crawling · COMP2026 · Iris Reed</title>
+  <meta name="description" content="PCA of C. elegans posture (eigenworms) for wild-type N2 and the unc-4 and unc-7 mutants, followed by body-wave phase dynamics and sparse (SINDy) models of the mode dynamics, tested by simulation.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/style.css">
+  <script>
+    window.MathJax = { tex: { inlineMath: [["\\(", "\\)"]], displayMath: [["\\[", "\\]"]] } };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="inner">
+      <a class="brand" href="../index.html">Iris Reed</a>
+      <nav class="nav">
+        <a href="../index.html">Home</a>
+        <a href="../about.html">About</a>
+        <a href="index.html" class="active">COMP2026</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="breadcrumb"><a href="index.html">COMP2026</a> / Eigenworms &amp; SINDy</div>
+
+    <div class="project-head">
+      <div class="eyebrow">Project 3 · Finding Structure in Data</div>
+      <h1>Eigenworms, Phase Dynamics and SINDy for <i>C. elegans</i> Crawling</h1>
+      <p class="lede">How low-dimensional is worm posture, and do two locomotion mutants (unc-4, unc-7) move through that low-dimensional space differently from wild-type N2? I reduce tracked skeletons to a handful of eigenworm amplitudes with PCA, read the body wave as a phase on a ring, and then try to learn the equations of motion from the data with linear fits, a binned Langevin model and sparse regression (SINDy).</p>
+      <ul class="tags"><li>PCA / eigenworms</li><li>Phase dynamics</li><li>Langevin estimation</li><li>SINDy (STLSQ)</li><li>Cross-validation &amp; bootstrap</li><li>Resistive force theory</li><li>NumPy</li><li>Matplotlib</li></ul>
+      <div class="meta"><span>Seed session: 20 Nov 2026</span><span>Last update: 2026-12-09</span><span>Code: <a href="https://github.com/irisgnr/COMP2026/tree/main/agentic/10_PCA">agentic/10_PCA</a></span></div>
+    </div>
+
+    <div class="project-layout">
+      <aside class="toc">
+        <div class="label">On this page</div>
+        <ol>
+          <li><a href="#summary">Summary</a></li>
+          <li><a href="#goals">Goals</a></li>
+          <li><a href="#technique">Technique</a></li>
+          <li><a href="#methods">Methods</a></li>
+          <li><a href="#results">Results</a>
+            <ol>
+              <li><a href="#step-data">Data and posture angles</a></li>
+              <li><a href="#step-eigenworms">N2 eigenworms</a></li>
+              <li><a href="#step-mutant-pca">Mutant eigenworms</a></li>
+              <li><a href="#step-direction">Phase velocity &amp; direction</a></li>
+              <li><a href="#step-compare">Strain comparison</a></li>
+              <li><a href="#step-linear">Linear dynamics</a></li>
+              <li><a href="#step-langevin">Phase (Langevin) dynamics</a></li>
+              <li><a href="#step-memory">Phase-velocity memory</a></li>
+              <li><a href="#step-sindy">SINDy models</a></li>
+              <li><a href="#step-stability">Coefficient stability</a></li>
+              <li><a href="#step-sim">Simulations &amp; worm movies</a></li>
+            </ol>
+          </li>
+          <li><a href="#troubleshooting">Troubleshooting log</a></li>
+          <li><a href="#next">Open questions</a></li>
+        </ol>
+      </aside>
+
+      <article class="content">
+        <h2 id="summary">Summary</h2>
+        <div class="stats">
+          <div class="stat"><div class="num">25</div><div class="lbl">worms (9 N2, 8 unc-4, 8 unc-7), ~620k frames</div></div>
+          <div class="stat"><div class="num">95.5%</div><div class="lbl">of N2 posture variance in 4 eigenworms</div></div>
+          <div class="stat"><div class="num">80% vs 23%</div><div class="lbl">backward body wave actually moves the body backward: N2 vs unc-4</div></div>
+          <div class="stat"><div class="num">1.15 s</div><div class="lbl">median phase-velocity memory in N2 (unc-4 0.30 s, unc-7 0.37 s)</div></div>
+          <div class="stat"><div class="num">6 / 6</div><div class="lbl">current SINDy models diverge within a 60 s free run</div></div>
+        </div>
+        <div class="summary">
+          <h3>At a glance</h3>
+          <ul>
+            <li>Four N2 eigenworms capture 95.5% of posture variance. In this data the first mode is a broad whole-body bend; modes 2 and 3 form the travelling-wave pair, so the body-wave phase is \(\varphi=\operatorname{atan2}(a_3,a_2)\), not the \((a_1,a_2)\) pair of Stephens et al. (2008).</li>
+            <li>Projected on the N2 basis, unc-4 spends 68% of phased frames paused and only 23% of its backward-wave frames move the body backward (N2: 80%). Its waves are about half as fast (median 0.067 vs 0.164 cycles/s forward). This fits the known unc-4 backing defect.</li>
+            <li>unc-7 undulates in both directions about equally (28% of phased frames backward vs 16% in N2), with a smaller wave amplitude. Its waves carry the body less reliably in both directions (69% / 57%).</li>
+            <li>The binned Langevin model shows that the noise decorrelates within ~0.15 s in every strain. The phase velocity itself stays correlated for 1.7 s in N2 but only ~0.4 s in the mutants, and the per-worm difference is significant (rank test, p &lt; 0.001).</li>
+            <li>SINDy reliably recovers the wave pair as a rotation \(\dot a_2\propto a_3,\ \dot a_3\propto -a_2\) in every strain and direction (bootstrap intervals exclude zero), at a frequency close to the measured one. The rest of each model is unstable: every current model diverges in a 60 s free run, after 6.5 to 58.1 s.</li>
+          </ul>
+        </div>
+
+        <h2 id="goals">Goals</h2>
+        <p>The week's theme was finding structure in high-dimensional data. A crawling worm is a good test case. A skeleton has dozens of points per frame, but Stephens et al. (2008, <i>PLoS Comput Biol</i> 4: e1000028) showed that a few principal components of the body's tangent angles ("eigenworms") describe almost all postures, and that the body wave becomes a phase rotating on a ring. My goals, in the order they appeared in the work:</p>
+        <ol>
+          <li>Reproduce the eigenworm decomposition on public N2 tracking data and check how many modes are needed, both as variance and as actual shape error.</li>
+          <li>Compare two uncoordinated mutants with N2 in the same coordinates. Both are named in the script's opening note ("see if mutants behave differently"). unc-4 worms are known to have trouble backing; unc-7 encodes an innexin (gap-junction protein).</li>
+          <li>Describe the dynamics, not just the distribution: phase velocity, forward/backward/pause labels, and a phase-space (Langevin) model following Figure 5 of Stephens et al.</li>
+          <li>Learn equations of motion for the mode amplitudes from data (linear model, then SINDy), and check them by simulating "a wiggling line that behaves the same way". That phrase is also from the opening note; here it became a SINDy-driven worm moved by resistive force theory, shown next to a real worm.</li>
+        </ol>
+
+        <h2 id="technique">Technique</h2>
+
+        <h3>Posture as tangent angles</h3>
+        <p>Each skeleton is resampled to \(N=49\) points equally spaced in arc length, giving \(N-1=48\) segment angles</p>
+        \[ \theta_i(t) = \operatorname{atan2}\!\big(y_{i+1}-y_i,\; x_{i+1}-x_i\big),\qquad i=1,\dots,48, \]
+        <p>which are unwrapped along the body. The frame mean \(\langle\theta\rangle_i\) is subtracted, which removes the worm's overall orientation, and the result is multiplied by a ventral sign \(s_v=\pm1\), so that a ventral bend has the same sign in every animal. The angles are ordered head to tail. What remains depends only on shape: it is invariant to translation, rotation and body length.</p>
+
+        <h3>PCA: eigenworms</h3>
+        <p>Pooling all complete frames of the reference strain, with mean posture \(\bar{\boldsymbol\theta}\),</p>
+        \[ C = \big\langle (\boldsymbol\theta-\bar{\boldsymbol\theta})(\boldsymbol\theta-\bar{\boldsymbol\theta})^{\!\top}\big\rangle,\qquad C\,\mathbf v_k=\lambda_k\mathbf v_k,\qquad a_k(t)=\mathbf v_k\cdot\big(\boldsymbol\theta(t)-\bar{\boldsymbol\theta}\big). \]
+        <p>The eigenvectors \(\mathbf v_k\) are the eigenworms, \(\lambda_k/\sum\lambda\) is the variance fraction, and the \(a_k(t)\) are the mode amplitudes. A posture is rebuilt from \(K\) modes as \(\hat{\boldsymbol\theta}=\bar{\boldsymbol\theta}+\sum_{k\le K}a_k\mathbf v_k\). It is drawn by integrating \(x(s)=\int_0^s\cos\hat\theta\,ds'\), \(y(s)=\int_0^s\sin\hat\theta\,ds'\) with unit body length. This lets me quote the reconstruction error in percent of body length as well as in unexplained variance.</p>
+
+        <h3>Body-wave phase and phase velocity</h3>
+        <p>A travelling wave needs two modes in quadrature (sine-like and cosine-like). Here that pair is \((a_2,a_3)\):</p>
+        \[ \varphi(t)=s_f\,\operatorname{atan2}\big(a_3,a_2\big),\qquad r(t)=\sqrt{a_2^2+a_3^2},\qquad \omega(t)=\frac{1}{2\pi}\frac{d\varphi}{dt}\ \ [\text{cycles/s}]. \]
+        <p>Eigenvector signs are arbitrary, so the sign \(s_f\) that makes \(\omega>0\) mean "forward" has to be calibrated from the data (Step 4). \(\varphi\) is unwrapped within gap-free runs, and \(\omega\) is a centred difference.</p>
+
+        <h3>Phase dynamics as a Langevin system</h3>
+        <p>Following Stephens et al., the wave is treated as a noisy second-order system</p>
+        \[ \dot\varphi = 2\pi\,\omega,\qquad \dot\omega = F(\varphi,\omega) + \sigma(\varphi,\omega)\,\eta(t). \]
+        <p>\(F\) and \(\sigma\) are estimated without any functional form. Each frame is binned on a 24 (\(\varphi\)) × 30 (\(\omega\)) grid, and \(F\) and \(\sigma\) are the bin mean and standard deviation of the measured \(\dot\omega\). Bins with fewer than 30 frames are left blank. The reliability of \(F\) is the leave-one-worm-out jackknife standard error,</p>
+        \[ \mathrm{SE}_{\rm jk} = \sqrt{\tfrac{m-1}{m}\textstyle\sum_{j=1}^{m}\big(F_{(-j)}-\bar F_{(\cdot)}\big)^2}, \]
+        <p>where \(F_{(-j)}\) is estimated with worm \(j\) removed. The noise \(\eta=(\dot\omega-F)/\sigma\) should decorrelate much faster than \(\omega\) itself if the model is adequate. Setting \(\sigma=0\) and integrating with RK4 gives the deterministic flow, whose long-time trajectories show the attractors.</p>
+
+        <h3>Linear dynamics</h3>
+        <p>The simplest equation of motion for the first four amplitudes is</p>
+        \[ \frac{\mathbf a(t+\Delta t)-\mathbf a(t)}{\Delta t} = A\,\mathbf a(t)+\mathbf c, \]
+        <p>fitted by least squares on consecutive real frames. Dividing by each pair's own \(\Delta t\) lets recordings at 20 to 30 fps be pooled. The antisymmetric part of \(A\) in the wave pair, \(s_f(A_{32}-A_{23})/2/2\pi\), is the model's own wave frequency (the "rotation" in Step 6).</p>
+
+        <h3>SINDy: sparse identification of nonlinear dynamics</h3>
+        <p>For each mode, I look for a sparse expansion in a polynomial library:</p>
+        \[ \dot a_k = c_{k0} + \sum_j \xi_{kj}\,\Theta_j(\mathbf a),\qquad \Theta=\{a_1,\dots,a_4,\ a_1^2,a_1a_2,\dots,\ a_4^3\}, \]
+        <p>which with four modes and degree 3 is \(\binom{7}{3}-1=34\) candidate monomials plus a constant. The derivative is a centred difference (±0.1 s) of \(\mathbf a(t)\) after a ±0.1 s moving average. Coefficients are found by <b>sequentially thresholded least squares</b> (STLSQ). Each library column is standardised, then I alternate</p>
+        \[ \boldsymbol\xi \leftarrow \arg\min_{\boldsymbol\xi}\ \lVert \mathbf y - Z_{S}\boldsymbol\xi\rVert^2 + \epsilon\lVert\boldsymbol\xi\rVert^2,\qquad S\leftarrow\{\,j : |\xi_j|\ge\lambda\,\}, \]
+        <p>until the active set \(S\) stops changing (ridge \(\epsilon=10^{-6}\), at most 30 iterations). Because the columns are standardised, a threshold \(\lambda\) means "a term must change \(\dot a_k\) by at least \(\lambda\) standard deviations per standard deviation of the term", which is comparable across terms and strains.</p>
+        <ul>
+          <li><b>Threshold choice.</b> \(\lambda\in\{0,0.01,0.02,0.03,0.05,0.07,0.1,0.15,0.2,0.3\}\) is scored per equation by <b>leave-one-worm-out</b> cross-validated \(R^2\). The chosen \(\lambda\) is the largest (sparsest) one whose mean held-out \(R^2\) is within one standard error of the best (the "1-SE rule"). A worm needs at least 300 frames to be its own fold.</li>
+          <li><b>Baseline.</b> The same CV is run for an unthresholded linear model (degree-1 terms only), so I can tell whether the nonlinear terms earn their place.</li>
+          <li><b>Bootstrap.</b> 200 resamples of whole worms (with replacement), refit at the chosen \(\lambda\). Each term gets an inclusion probability and a 95% percentile interval. A term is called <i>robust</i> if the interval excludes 0.</li>
+          <li><b>Stability.</b> Each model is integrated (RK4, \(\Delta t=1/30\) s) for 60 s from the data's median wave radius. A run counts as diverged once any amplitude exceeds 5× the largest observed \(|a|\).</li>
+        </ul>
+
+        <h3>Moving the simulated worm: resistive force theory</h3>
+        <p>SINDy only predicts shape. To make a simulated worm crawl in the movies, each body element feels anisotropic drag \(\mathbf f = -(C_t v_t\,\hat{\mathbf t}+C_n v_n\,\hat{\mathbf n})\). At each step the rigid-body velocity and rotation rate are solved so that the total force and torque vanish (no inertia), with \(C_n/C_t=10\), a value chosen for crawling on agar (the script notes about 1.5 for water).</p>
+
+        <h2 id="methods">Methods</h2>
+        <dl class="setup">
+          <dt>Data</dt><dd>OpenWorm / Zenodo WCON files (tracked skeletons, "on food"): 9 N2, 8 unc-4 (5 allele e120, 3 allele gk705), 8 unc-7 (cb5). One worm per file, roughly 15 min each at 20 to 30 fps. The Zenodo record IDs are listed in the <code>worms_pca.py</code> docstring.</dd>
+          <dt>Frames</dt><dd>N2 218,136 (12.4% without a complete skeleton); unc-4 199,394 (31.7% missing); unc-7 202,643 (6.1% missing).</dd>
+          <dt>Posture</dt><dd>49 points, 48 tangent angles. Frames whose head is unknown ("?") or that have a partial skeleton are dropped rather than guessed.</dd>
+          <dt>Basis</dt><dd>Per-strain PCA (<code>worms_pca.py</code>) for description. All comparisons and dynamics use one shared basis, the N2 eigenworms (<code>compare_strains.py</code>), with 4 modes and wave pair (2, 3).</dd>
+          <dt>Labels</dt><dd>Gaps ≤ 0.3 s are bridged by interpolation (for the phase and centroid only). A bout starts at \(|\omega|&gt;0.05\) cycles/s with \(r\ge0.3\,\tilde r_{\rm N2}\) (0.81), and ends at \(|\omega|&lt;0.02\) or \(r&lt;0.2\,\tilde r_{\rm N2}\) (0.54). Same-direction bouts separated by pauses ≤ 0.5 s are merged, and bouts &lt; 0.5 s are relabelled as paused.</dd>
+          <dt>Scripts</dt><dd><code>worms_pca.py</code> → <code>compare_strains.py</code> → <code>phase_dynamics.py</code>, <code>sindy_dynamics.py</code> → <code>sindy_movie.py</code>. Each later script imports the loading, basis and labelling code of the earlier ones, so every stage uses identical frames and labels.</dd>
+          <dt>Statistics</dt><dd>Worms are the unit of replication: per-worm dots in every comparison, leave-one-worm-out CV and jackknife, worm bootstrap, and two-sided permutation rank tests (Mann–Whitney statistic).</dd>
+        </dl>
+
+        <h2 id="results">Results</h2>
+        <div class="steps">
+
+          <section class="step" id="step-data">
+            <h3>Load WCON skeletons and convert to tangent angles</h3>
+            <p><code>worms_pca.py</code> reads each zipped WCON file, sorts frames by time and orients every skeleton head-first. WCON's per-frame <code>head</code> field is "L" if the first point is the head and "R" if it is the last. The script also records the per-frame <code>ventral</code> side (CW/CCW), falling back to the metadata's <code>ventral_side</code>. It computes the centroid, a head direction (centroid → front sixth of the body) and the body length per frame, which are needed later to tell forward from backward.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>Tangent angles with the mean removed are the representation in which Stephens et al. found the low-dimensional structure. They discard position, heading and size, so variance reflects shape alone. Getting the head and ventral side right matters more than it seems. A head/tail swap reverses the order of the angles and flips the apparent wave direction, and a ventral flip mirrors every posture. Either would smear the eigenworms across animals.</p></div>
+            <div class="callout fix"><span class="title">Troubleshooting</span><p>The first version (Nov 20) applied a single sign per file from <code>metadata.ventral_side</code> and printed a note asking me to "check the Zenodo record and flip manually" when it was missing. It ignored the <code>head</code> field. On Dec 1 the loader was rewritten to use the per-frame <code>head</code> (reverse "R" frames, drop "?" frames) and per-frame <code>ventral</code>, with the metadata only as a fallback. All later results use the new loader.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>unc-4 has far more missing skeletons (31.7%) than N2 or unc-7. Two of the gk705 worms have a phase defined on only 25% and 28% of frames. Coiled or tightly bent postures are the ones a skeleton tracker tends to lose, so the unc-4 posture distribution may be biased toward simpler shapes.</p></div>
+          </section>
+
+          <section class="step" id="step-eigenworms">
+            <h3>N2 eigenworms: how many modes, and which ones form the wave</h3>
+            <p>PCA on the pooled complete N2 frames, followed by projection of every frame and a reconstruction test from 1 to 10 modes.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>Variance explained alone can mislead, because a mode can carry little variance yet change the shape visibly. So I also rebuilt the midline from \(K\) modes and measured the mean point-to-point error as a fraction of body length. For the dynamics, the key question was which two modes form the quadrature pair. The paper used modes 1 and 2, so I checked rather than assumed.</p></div>
+            <figure class="fig wide">
+              <a href="img/pca/n2_eigenworms.png"><img src="img/pca/n2_eigenworms.png" alt="Four panels: variance explained per mode, the first four eigenworm shapes along the body, a 2D histogram of a2 vs a3 forming a ring, and 10 s of mode amplitudes" loading="lazy"></a>
+              <figcaption><b>Figure 1.</b> N2 eigenworms (9 worms). Top left: per-mode and cumulative variance (37.4, 25.6, 23.2, 9.3, 2.6% for modes 1 to 5). Top right: eigenworm shapes along the body. Mode 1 is a single broad bend; modes 2 and 3 are phase-shifted sinusoids of about one wavelength per body; mode 4 has a higher spatial frequency. Bottom left: the \((a_2,a_3)\) histogram is a filled ring, as expected for a travelling wave. Bottom right: a 10 s window (chosen automatically as the well-tracked window with the most wave cycles) in which \(a_2\) and \(a_3\) oscillate in quadrature.</figcaption>
+            </figure>
+            <div class="fig-row">
+              <figure class="fig">
+                <a href="img/pca/n2_eigenworms_phase.png"><img src="img/pca/n2_eigenworms_phase.png" alt="Unwrapped phase over 10 s, wave radius over 10 s, and histogram of radius over all frames" loading="lazy"></a>
+                <figcaption><b>Figure 2.</b> Same window. The unwrapped phase \(\operatorname{atan2}(a_3,a_2)\) falls steadily by about 3.7 cycles in 10 s, which is steady crawling (the raw sign is negative; see Step 4). The radius dips near 1 s where the wave stalls. Across all frames the radius histogram peaks near 2 to 3, away from 0: the ring.</figcaption>
+              </figure>
+              <figure class="fig">
+                <a href="img/pca/n2_eigenworms_reconstruction.png"><img src="img/pca/n2_eigenworms_reconstruction.png" alt="Reconstruction error versus number of modes on a log scale, per-frame error histograms, and example frames rebuilt with 3, 4 and 8 modes" loading="lazy"></a>
+                <figcaption><b>Figure 3.</b> Reconstruction. Unexplained angle variance (blue) and mean / 95th-percentile point error in % of body length (orange / green) against \(K\). At \(K=4\) the mean point error is about 0.6% of body length (95th percentile about 1.4%), read off the plot. Bottom: frames at the 50th to 99th percentile of \(K=3\) error. Three modes miss the head and tail curls, and four or more modes follow them.</figcaption>
+              </figure>
+            </div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Modes \(K\)</th><th class="num">1</th><th class="num">2</th><th class="num">3</th><th class="num">4</th><th class="num">5</th></tr></thead>
+              <tbody>
+                <tr><td>N2 variance per mode (%)</td><td class="num">37.4</td><td class="num">25.6</td><td class="num">23.2</td><td class="num">9.3</td><td class="num">2.6</td></tr>
+                <tr><td>N2 cumulative (%)</td><td class="num">37.4</td><td class="num">63.0</td><td class="num">86.2</td><td class="num">95.5</td><td class="num">98.1</td></tr>
+              </tbody>
+              <caption>From <code>strain_comparison/summary.json</code> (N2 basis on N2 data; identical to the N2 own-PCA values).</caption>
+            </table></div>
+            <div class="callout result"><span class="title">Result</span><p>Four modes are enough. They capture 95.5% of the variance, and the shape error is below 1% of body length for a typical frame. Unlike the paper, the largest mode here is a whole-body bend (\(a_1\)), and the travelling-wave pair is \((a_2,a_3)\). The rest of the project therefore defines the phase from \((a_2,a_3)\) and keeps four modes in every dynamical model.</p></div>
+            <div class="callout fix"><span class="title">Troubleshooting</span><p>The example time-series panel was originally the first ~10 s of the first file, which can be empty before the tracker locks on, giving blank panels. On Dec 5 it was changed to the 10 s window with the most valid frames, and then to the window (≥ 90% tracked) with the most net phase advance, so that the oscillation is actually visible.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>The ordering of modes 1 versus 2/3 probably depends on how much time the animals spend in large whole-body bends (turns, coils), which differs between datasets. I have not tested why it differs from the 2008 paper. The reconstruction table with exact error values is printed to the console but not saved, so the point-error numbers above are read off Figure 3.</p></div>
+          </section>
+
+          <section class="step" id="step-mutant-pca">
+            <h3>Per-strain eigenworms for unc-4 and unc-7</h3>
+            <p>The same PCA was run separately on each mutant (<code>unc-4_results/</code>, <code>unc-7_results/</code>).</p>
+            <div class="fig-row">
+              <figure class="fig">
+                <a href="img/pca/unc4_eigenworms.png"><img src="img/pca/unc4_eigenworms.png" alt="unc-4 per-strain eigenworm analysis: variance explained, eigenworm shapes, a2-a3 histogram and amplitude time series" loading="lazy"></a>
+                <figcaption><b>Figure 4.</b> unc-4, own PCA. Mode 1 takes 47.7%. The \((a_2,a_3)\) histogram of its own basis is a diffuse blob rather than a ring. The example window (a gk705 worm) shows slow drifts and \(a_4\) excursions rather than a clean oscillation.</figcaption>
+              </figure>
+              <figure class="fig">
+                <a href="img/pca/unc7_eigenworms.png"><img src="img/pca/unc7_eigenworms.png" alt="unc-7 per-strain eigenworm analysis: variance explained, eigenworm shapes, a2-a3 histogram and amplitude time series" loading="lazy"></a>
+                <figcaption><b>Figure 5.</b> unc-7, own PCA. Mode 1 is again a broad bend (43.7%). The variance is spread more evenly over modes 2 to 4 (16.9, 15.4, 12.1%), and the \((a_2,a_3)\) density peaks at the origin, meaning small-amplitude waves.</figcaption>
+              </figure>
+            </div>
+            <div class="callout why"><span class="title">Why this choice</span><p>Per-strain PCA answers "what shapes does this strain use?". Its modes are not the same vectors as N2's, though, so amplitudes cannot be compared across strains. That is why every later step projects all strains onto the N2 basis.</p></div>
+            <div class="callout result"><span class="title">Result</span><p>Both mutants are still low-dimensional: four of their own modes capture 93.0% (unc-4) and 88.1% (unc-7). Both put more weight on the whole-body bend than N2 does, and neither shows N2's clean ring in its own \((a_2,a_3)\) plane.</p></div>
+          </section>
+
+          <section class="step" id="step-direction">
+            <h3>Phase velocity, and deciding which way is forward</h3>
+            <p><code>compare_strains.py</code> projects every strain onto the N2 eigenworms, computes \(\omega\) from \((a_2,a_3)\) (centred difference, ±0.25 s), and separately computes the centroid velocity projected on the head direction (±0.5 s, in body lengths/s). Frames are then labelled forward, backward or paused with the hysteresis rules in Methods.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>The sign of \(\omega\) is meaningless on its own because eigenvector signs are arbitrary. My first idea was to call the strain's usual direction "forward" (the median of \(\omega\)). That is circular, and wrong for a strain that backs a lot. Instead, the sign is calibrated against an independent physical measurement: on N2 frames that are clearly undulating <i>and</i> clearly moving, forward body motion (toward the head) should go with forward wave travel. The median rule is still printed as a cross-check. Both use N2 only, and the same sign is applied to all strains because they share the basis. Hysteresis and a minimum bout length keep the labels from flickering around zero.</p></div>
+            <figure class="fig wide">
+              <a href="img/pca/wave_vs_body_direction.png"><img src="img/pca/wave_vs_body_direction.png" alt="Three 2D histograms of wave phase velocity versus centroid velocity toward the head, for N2, unc-4 and unc-7" loading="lazy"></a>
+              <figcaption><b>Figure 6.</b> Wave phase velocity (x, + = forward after calibration) against centroid velocity toward the head (y), on log-density colour, for frames with radius ≥ 0.81. N2 lies along a clean diagonal through the origin: wave direction predicts body direction. unc-4 is confined to a small region (slow waves, slow bodies). unc-7 is broad, with a weaker slope.</figcaption>
+            </figure>
+            <div class="callout result"><span class="title">Result</span><p>The calibration gives forward = <i>negative</i> raw \(d\,\operatorname{atan2}(a_3,a_2)/dt\) (<code>forward_sign = -1</code>). After calibration, wave and body direction agree on 96.8% of moving, undulating N2 frames, 94.6% for unc-4 and 89.8% for unc-7. The label is therefore physically meaningful in all three strains.</p></div>
+          </section>
+
+          <section class="step" id="step-compare">
+            <h3>Strain comparison in the shared N2 basis</h3>
+            <p>Variance captured, posture distributions, time budget, bout durations and wave–body coupling, pooled per strain and repeated per worm.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>Pooled numbers are dominated by the worms with the most frames, and between-worm differences in N2 are large (one N2 worm spends 72% of its time paused, another 6%). Each metric is therefore also computed per worm (Figure 9), so that a strain difference can be judged against worm-to-worm spread.</p></div>
+            <figure class="fig wide">
+              <a href="img/pca/variance_and_time_budget.png"><img src="img/pca/variance_and_time_budget.png" alt="Variance captured by N2 eigenworms per strain versus own PCA, stacked time budget bars, and cumulative bout duration distributions" loading="lazy"></a>
+              <figcaption><b>Figure 7.</b> Left: cumulative variance captured by the N2 basis (solid) vs each strain's own PCA (dashed). The N2 basis loses little for unc-4 (92.6% vs 93.0% at \(K=4\)) and almost nothing for unc-7 (87.8% vs 88.1%). Centre: time budget as a share of all frames. Right: bout-duration CDFs (log axis). N2 forward bouts (dashed blue) have the longest tail, out to tens of seconds.</figcaption>
+            </figure>
+            <figure class="fig wide">
+              <a href="img/pca/posture_and_phase_velocity.png"><img src="img/pca/posture_and_phase_velocity.png" alt="Grid of panels per strain: a1 vs a2 histogram, a2 vs a3 body-wave plane, phase-velocity histogram, and a1 distributions for forward and backward crawling" loading="lazy"></a>
+              <figcaption><b>Figure 8.</b> Per strain (rows). Column 1: \(a_1\) vs \(a_2\). Column 2: the body-wave plane; only N2 shows a clear ring, unc-4 has a faint, ragged one, and unc-7 is centred on the origin. Column 3: phase-velocity histograms with the ±0.05 cycles/s start threshold (dotted). N2 has a separate forward shoulder near +0.3 cycles/s; unc-4 is a narrow spike at 0; unc-7 is broad and nearly symmetric. Column 4: \(a_1\) during forward (blue) and backward (red) crawling. The unc-4 backward distribution is shifted toward negative \(a_1\).</figcaption>
+            </figure>
+            <figure class="fig wide">
+              <a href="img/pca/per_worm.png"><img src="img/pca/per_worm.png" alt="Six strip plots with one dot per worm and pooled bars for N2, unc-4 and unc-7" loading="lazy"></a>
+              <figcaption><b>Figure 9.</b> One dot per worm, black bar = pooled value. The backward share (unc-7 high, unc-4 low) and the backward-wave → backward-body fraction (unc-4 ≈ 7 to 42%, N2 64 to 89%) separate the strains with little overlap. Forward wave speed in N2 spans 0.065 to 0.315 cycles/s across worms, so its pooled value is not very informative.</figcaption>
+            </figure>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Pooled metric</th><th class="num">N2</th><th class="num">unc-4</th><th class="num">unc-7</th></tr></thead>
+              <tbody>
+                <tr><td>Variance in 4 N2 modes / own 4 modes (%)</td><td class="num">95.5 / 95.5</td><td class="num">92.6 / 93.0</td><td class="num">87.8 / 88.1</td></tr>
+                <tr><td>Frames with a defined phase velocity (%)</td><td class="num">96.1</td><td class="num">68.6</td><td class="num">98.8</td></tr>
+                <tr><td>Forward / backward / paused (% of phased)</td><td class="num">41.9 / 16.5 / 41.7</td><td class="num">24.1 / 8.1 / 67.8</td><td class="num">33.4 / 27.7 / 38.9</td></tr>
+                <tr><td>Forward wave → body moves forward (%)</td><td class="num">89.3</td><td class="num">58.8</td><td class="num">68.5</td></tr>
+                <tr><td>Backward wave → body moves backward (%)</td><td class="num">80.1</td><td class="num">23.1</td><td class="num">56.8</td></tr>
+                <tr><td>Median |ω| forward / backward (cycles/s)</td><td class="num">0.164 / 0.134</td><td class="num">0.067 / 0.062</td><td class="num">0.100 / 0.114</td></tr>
+                <tr><td>Median body speed forward / backward (body lengths/s)</td><td class="num">0.080 / 0.061</td><td class="num">0.032 / 0.027</td><td class="num">0.043 / 0.048</td></tr>
+                <tr><td>Median \(a_1\) forward / backward</td><td class="num">−0.21 / −0.01</td><td class="num">−0.42 / −0.95</td><td class="num">0.13 / 0.08</td></tr>
+                <tr><td>Bouts forward / backward (n)</td><td class="num">1043 / 810</td><td class="num">608 / 307</td><td class="num">1706 / 1430</td></tr>
+                <tr><td>Median bout forward / backward (s)</td><td class="num">1.69 / 1.35</td><td class="num">1.10 / 0.90</td><td class="num">1.06 / 1.03</td></tr>
+              </tbody>
+              <caption>From <code>strain_comparison/summary.json</code>; per-worm values in <code>per_worm.csv</code>. Body speed = median over frames moving faster than 0.02 body lengths/s in that direction.</caption>
+            </table></div>
+            <div class="callout result"><span class="title">Result</span><p><b>unc-4</b> is mainly a backing defect. It produces backward waves on only 8% of phased frames, and when it does, the body moves backward only 23% of the time (N2: 80%). Its waves are less than half as fast as N2's in both directions, and backing goes with a more negative whole-body bend. <b>unc-7</b> is different: it switches direction readily (backward 28% of phased frames, the most bouts of any strain, all short at about 1 s), but its waves are smaller and carry the body less reliably in both directions.</p></div>
+            <div class="callout fix"><span class="title">Troubleshooting</span><p>The first comparison (Dec 1) had only 5 N2 and 3 unc-4 worms. Adding worms on Dec 5 changed one headline number. The N2 median \(a_1\) shift (backward − forward) went from −0.15 with 5 worms to +0.20 with 9, while the unc-4 shift stayed clearly negative (−0.79 → −0.54). Per worm, the N2 values span −0.30 to +0.58. I therefore treat "unc-4 bends more while backing" as the robust statement, and the N2 sign as undetermined.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>The thresholds (0.05 / 0.02 cycles/s, 0.5 s minimum bout, radius cutoffs scaled to N2) were set by eye on N2. A slow strain like unc-4 sits close to them, so part of its "paused" time may be very slow undulation. No strain-level statistical tests were run in this step; the evidence is the per-worm spread in Figure 9.</p></div>
+          </section>
+
+          <section class="step" id="step-linear">
+            <h3>Linear dynamics \(\dot{\mathbf a}=A\mathbf a+\mathbf c\)</h3>
+            <p>A least-squares fit per strain and per direction (forward, backward, all frames) on modes 1 to 4, using raw consecutive frames.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>This is the simplest model that can produce a rotation in the wave plane, and the baseline any nonlinear model has to beat. I fit forward and backward separately because a pooled fit averages opposite rotations toward zero.</p></div>
+            <figure class="fig">
+              <a href="img/pca/linear_dynamics.png"><img src="img/pca/linear_dynamics.png" alt="Nine 4 by 4 heat maps of the fitted matrix A for each strain and direction" loading="lazy"></a>
+              <figcaption><b>Figure 10.</b> Fitted \(A\) (1/s) for each strain (rows) and direction (columns). The forward and backward panels all show an antisymmetric \(a_2\)–\(a_3\) block whose sign flips with direction: the rotation. In the "all" column it nearly cancels.</figcaption>
+            </figure>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Strain / direction</th><th class="num">frames</th><th class="num">\(R^2\)</th><th class="num">rotation (cycles/s)</th><th class="num">slowest oscillation (cycles/s)</th><th class="num">its decay (1/s)</th></tr></thead>
+              <tbody>
+                <tr><td>N2 forward</td><td class="num">71,331</td><td class="num">0.35</td><td class="num">+0.174</td><td class="num">0.230</td><td class="num">−0.074</td></tr>
+                <tr><td>N2 backward</td><td class="num">29,265</td><td class="num">0.24</td><td class="num">−0.197</td><td class="num">0.211</td><td class="num">−0.025</td></tr>
+                <tr><td>N2 all</td><td class="num">183,000</td><td class="num">0.05</td><td class="num">+0.044</td><td class="num">0.019</td><td class="num">−0.050</td></tr>
+                <tr><td>unc-4 forward</td><td class="num">31,390</td><td class="num">0.08</td><td class="num">+0.073</td><td class="num">0.091</td><td class="num">−0.046</td></tr>
+                <tr><td>unc-4 backward</td><td class="num">10,559</td><td class="num">0.04</td><td class="num">−0.062</td><td class="num">0.061</td><td class="num">−0.003</td></tr>
+                <tr><td>unc-4 all</td><td class="num">135,096</td><td class="num">0.01</td><td class="num">+0.021</td><td class="num">0.038</td><td class="num">−0.044</td></tr>
+                <tr><td>unc-7 forward</td><td class="num">59,807</td><td class="num">0.10</td><td class="num">+0.132</td><td class="num">0.152</td><td class="num">−0.141</td></tr>
+                <tr><td>unc-7 backward</td><td class="num">50,060</td><td class="num">0.09</td><td class="num">−0.152</td><td class="num">0.157</td><td class="num">−0.049</td></tr>
+                <tr><td>unc-7 all</td><td class="num">185,615</td><td class="num">0.01</td><td class="num">−0.000</td><td class="num">0.014</td><td class="num">−0.051</td></tr>
+              </tbody>
+              <caption>"Slowest oscillation" = the complex eigenvalue pair of \(A\) with the largest real part: its frequency and decay rate.</caption>
+            </table></div>
+            <div class="callout result"><span class="title">Result</span><p>The fitted rotation rates track the measured wave speeds: N2 0.17 / 0.20, unc-4 0.07 / 0.06, unc-7 0.13 / 0.15 cycles/s (forward / backward), each with the correct sign. The leading oscillatory eigenvalue has a negative real part in every case, so the linear models predict a damped wave. Crawling has to be sustained by something outside them: nonlinearity, noise, or switching.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>The low \(R^2\) (0.04 to 0.35) is partly because this fit differentiates raw, unsmoothed frames, which amplifies tracking noise. The SINDy fits below smooth first, so their \(R^2\) values are not directly comparable with these.</p></div>
+          </section>
+
+          <section class="step" id="step-langevin">
+            <h3>Phase dynamics: \(F(\varphi,\omega)\), noise and deterministic flow</h3>
+            <p><code>phase_dynamics.py</code> smooths \((a_2,a_3)\) (±0.1 s), computes \(\varphi\), \(\omega\) and \(\dot\omega\) (centred differences ±0.1 s), keeps frames with radius ≥ 0.54, and estimates \(F\), \(\sigma\), the jackknife reliability, the noise autocorrelation and the deterministic flow (40 s RK4 from an 8 × 11 grid of starting points).</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>This reproduces Figure 5 of Stephens et al. for each strain. Binning makes no assumption about the form of \(F\), and the leave-one-worm-out SE (panel F) shows directly which parts of the map are supported by more than one animal. I added that panel because a single strongly behaving worm can paint a whole region of the map.</p></div>
+            <figure class="fig wide">
+              <a href="img/pca/phase_dynamics_N2.png"><img src="img/pca/phase_dynamics_N2.png" alt="Six panels for N2: mean acceleration map, noise and omega autocorrelations, deterministic trajectories, joint density, noise amplitude map, and reliability map" loading="lazy"></a>
+              <figcaption><b>Figure 11.</b> N2 (203,729 frames, 9 worms). <b>A</b>: \(F(\varphi,\omega)\). At \(|\omega|\gtrsim0.3\) cycles/s it alternates sign twice per cycle in \(\varphi\), so the wave speeds up and slows down twice per cycle. Near \(\omega=0\) it is small. <b>B</b>: the noise autocorrelation (red) drops below 1/e within 0.15 s, with a negative dip near 0.3 s; \(\omega\) (blue) decays much more slowly and retains about 0.2 after 10 s. <b>C</b>: the deterministic flow. Late trajectories (red) settle on a forward band oscillating around ω ≈ 0.3 to 0.5, plus slow bands and closed loops near ω ≈ 0 and backward bands near −0.15 to −0.3. <b>D</b>: the density peaks at ω = 0 (pauses). <b>E</b>: σ is largest at high |ω|. <b>F</b>: |F| / SE. Most bins with |ω| &gt; 0.3 exceed 2, while bins near ω = 0 mostly do not.</figcaption>
+            </figure>
+            <figure class="fig wide">
+              <a href="img/pca/phase_dynamics_strains.png"><img src="img/pca/phase_dynamics_strains.png" alt="Three rows of density, mean acceleration and deterministic flow for N2, unc-4 and unc-7" loading="lazy"></a>
+              <figcaption><b>Figure 12.</b> Strains side by side (density, \(F\), flow) on the same axes and colour scale. unc-4 occupies only |ω| ≲ 0.25 cycles/s, where \(F\) is nearly zero; its flow ends on closed loops and slow bands around ω = 0. unc-7 shows the same twice-per-cycle pattern in \(F\) as N2 at |ω| ≈ 0.4, but its late flow is dominated by closed orbits around ω = 0 with bands near ±0.2, and no fast forward attractor.</figcaption>
+            </figure>
+            <div class="fig-row">
+              <figure class="fig">
+                <a href="img/pca/phase_dynamics_unc-4.png"><img src="img/pca/phase_dynamics_unc-4.png" alt="Six-panel phase dynamics figure for unc-4" loading="lazy"></a>
+                <figcaption><b>Figure 13.</b> unc-4 detail (133,738 frames). The map is estimated only in a narrow band, and the ω autocorrelation falls to about 0.3 within 1 s.</figcaption>
+              </figure>
+              <figure class="fig">
+                <a href="img/pca/phase_dynamics_unc-7.png"><img src="img/pca/phase_dynamics_unc-7.png" alt="Six-panel phase dynamics figure for unc-7" loading="lazy"></a>
+                <figcaption><b>Figure 14.</b> unc-7 detail (185,536 frames). The ω autocorrelation reaches about 0 by 3 to 4 s. Reliability is high near ω ≈ 0 at φ ≈ 0 to π/2.</figcaption>
+              </figure>
+            </div>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Strain</th><th class="num">worms</th><th class="num">frames used</th><th class="num">bins estimated</th><th class="num">median frames/bin</th><th class="num">median SE (cycles/s²)</th><th class="num">bins with |F| &gt; 2 SE</th><th class="num">τ noise (s)</th><th class="num">τ ω (s)</th></tr></thead>
+              <tbody>
+                <tr><td>N2</td><td class="num">9</td><td class="num">203,729</td><td class="num">548 / 720</td><td class="num">141</td><td class="num">0.071</td><td class="num">53.7%</td><td class="num">0.15</td><td class="num">1.70</td></tr>
+                <tr><td>unc-4</td><td class="num">8</td><td class="num">133,738</td><td class="num">188 / 720</td><td class="num">252</td><td class="num">0.025</td><td class="num">34.1%</td><td class="num">0.15</td><td class="num">0.45</td></tr>
+                <tr><td>unc-7</td><td class="num">8</td><td class="num">185,536</td><td class="num">442 / 720</td><td class="num">178</td><td class="num">0.077</td><td class="num">60.9%</td><td class="num">0.15</td><td class="num">0.40</td></tr>
+              </tbody>
+              <caption>From <code>phase_dynamics/summary.csv</code>. τ = first lag (0.05 s grid) at which the pooled autocorrelation falls below 1/e. The bin grid is 24 × 30, with ω in ±0.8 cycles/s as shown in the figures.</caption>
+            </table></div>
+            <div class="callout result"><span class="title">Result</span><p>In all three strains the noise decorrelates within 0.15 s, much faster than ω, which supports the Langevin description with approximately white forcing. The deterministic part differs qualitatively between strains. N2 has a fast forward attractor; unc-4 has essentially no deterministic acceleration outside |ω| ≈ 0.25; unc-7 has structured \(F\) but its flow is attracted to slow, pause-like orbits.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>Only about half of the estimated bins (34% in unc-4) have an \(F\) that is distinguishable from zero across worms. The flow is integrated on a lightly smoothed map (one 3 × 3 pass) and stops where \(F\) is undefined, so trajectories near the data's edge should not be over-read. The twice-per-cycle structure in \(F\) could partly come from the ring being elliptical rather than circular, since an ellipse alone makes the angular speed oscillate twice per cycle at constant wave speed. I have not separated these two effects.</p></div>
+          </section>
+
+          <section class="step" id="step-memory">
+            <h3>How long does the phase velocity remember itself?</h3>
+            <p>Per worm: the autocorrelation of \(\omega-\langle\omega\rangle_{\rm worm}\), its 1/e time \(\tau\), and its value at 5 s. Then the same analysis restricted to crawling bouts, defined as \(|\omega|\ge0.1\) cycles/s after ±0.5 s smoothing, lasting ≥ 2 s. Strains are compared with two-sided permutation rank tests, with worms as the unit.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>The pooled τ in the previous table mixes worms and mixes crawling with pausing, so it could differ between strains simply because the mutants pause more. Computing it per worm gives a proper test. Restricting it to bouts asks whether the speed <i>while crawling</i> is less persistent in the mutants.</p></div>
+            <figure class="fig wide">
+              <a href="img/pca/omega_memory.png"><img src="img/pca/omega_memory.png" alt="Phase-velocity autocorrelation curves per worm and pooled, and strip plots of the 1/e time and of the 5 s autocorrelation per worm" loading="lazy"></a>
+              <figcaption><b>Figure 15.</b> Left: ω autocorrelation, thin = worm, thick = pooled, dashed = 1/e. Centre: 1/e time per worm. N2 (0.49 to 1.52 s) does not overlap unc-4 or unc-7 except for one unc-4 worm at 0.74 s; p &lt; 0.001 for both mutants. Right: the autocorrelation at 5 s is highly variable in N2 (−0.12 to 0.26), and the strains do not differ (p = 0.28, 0.24).</figcaption>
+            </figure>
+            <figure class="fig wide">
+              <a href="img/pca/crawl_memory.png"><img src="img/pca/crawl_memory.png" alt="Within-bout autocorrelation and five strip plots: within-bout memory, speed variability, fraction of time in bouts, median bout length, and backward share" loading="lazy"></a>
+              <figcaption><b>Figure 16.</b> Crawling bouts only. Within bouts the memory is short in every strain (N2 median 0.27 s), and the pooled N2 curve dips and rebounds to about 0.3 near 1 s (I have not identified the cause). unc-7 is more variable within a bout (CV 0.64 vs 0.46, p &lt; 0.001) and spends more of its crawling time backward (0.59 vs 0.22, p = 0.021). Only one unc-4 worm had enough crawling for a within-bout τ, and four unc-4 worms had no qualifying bouts at all.</figcaption>
+            </figure>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Per-worm median</th><th class="num">N2</th><th class="num">unc-4</th><th class="num">unc-7</th><th>p vs N2 (unc-4, unc-7)</th></tr></thead>
+              <tbody>
+                <tr><td>ω memory τ, all frames (s)</td><td class="num">1.15</td><td class="num">0.30</td><td class="num">0.37</td><td>&lt; 0.001, &lt; 0.001</td></tr>
+                <tr><td>ω autocorrelation at 5 s</td><td class="num">0.09</td><td class="num">−0.02</td><td class="num">−0.01</td><td>0.277, 0.236</td></tr>
+                <tr><td>τ within crawling bouts (s)</td><td class="num">0.27 (7 worms)</td><td class="num">0.23 (1 worm)</td><td class="num">0.22 (7 worms)</td><td>n/a, 0.002</td></tr>
+                <tr><td>Speed CV within a bout</td><td class="num">0.46</td><td class="num">0.47 (4 worms)</td><td class="num">0.64</td><td>0.825, &lt; 0.001</td></tr>
+                <tr><td>Fraction of time in bouts</td><td class="num">0.26</td><td class="num">0.001</td><td class="num">0.07</td><td>0.005, 0.277</td></tr>
+                <tr><td>Median bout length (s)</td><td class="num">3.17</td><td class="num">2.63 (4 worms)</td><td class="num">2.68</td><td>0.260, 0.146</td></tr>
+                <tr><td>Backward share of bout time</td><td class="num">0.22</td><td class="num">0.00 (4 worms)</td><td class="num">0.59</td><td>0.196, 0.021</td></tr>
+              </tbody>
+              <caption>Medians computed from <code>per_worm_memory.csv</code> and <code>per_worm_crawling.csv</code>; p-values as printed in Figures 15 and 16. No correction for multiple comparisons.</caption>
+            </table></div>
+            <div class="callout result"><span class="title">Result</span><p>N2's phase velocity stays correlated about three times longer than the mutants' (1.15 s vs 0.30 / 0.37 s per-worm medians), and this is the clearest per-worm separation in the project. Inside crawling bouts the gap mostly disappears (0.27 vs 0.22 s), so most of N2's long memory comes from long, sustained crawling runs rather than from smoother speed within a run. unc-7's distinctive feature is a noisier speed within bouts.</p></div>
+            <div class="callout fix"><span class="title">Troubleshooting</span><p>The all-frames memory analysis came first (Dec 7). I added the crawl-only version the same day because the first result could simply reflect pausing. In <code>worm_crawling</code>, a bout's own median frame interval can round its lag count to one more than the pooled grid, which caused an array-length mismatch; it is now truncated to the common length (a comment in the code marks this).</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>The bout definition here (|ω| ≥ 0.1 after smoothing, ≥ 2 s) is stricter than the forward/backward labels of Step 5, so "fraction in bouts" is not the same quantity as the time budget there. Seven tests per mutant without correction: p = 0.021 would not survive a Bonferroni correction, while p &lt; 0.001 would.</p></div>
+          </section>
+
+          <section class="step" id="step-sindy">
+            <h3>SINDy models of \(\dot a_1,\dots,\dot a_4\) per strain and direction</h3>
+            <p><code>sindy_dynamics.py</code> fits a separate sparse cubic model for each strain × direction, on frames with that label, using the shared N2 basis and labels.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>The linear models damp the wave. SINDy asks whether a few nonlinear terms can capture what keeps it going, while staying readable as equations. Fitting forward and backward separately avoids asking one smooth vector field to represent two behaviours. Thresholds are chosen by leave-one-worm-out CV because frames from the same worm are strongly correlated, so random-frame CV would mostly test interpolation in time.</p></div>
+            <figure class="fig wide">
+              <a href="img/pca/sindy_cv.png"><img src="img/pca/sindy_cv.png" alt="Four panels of held-out R squared versus threshold, one per equation, with lines per strain and direction and chosen thresholds circled" loading="lazy"></a>
+              <figcaption><b>Figure 17.</b> Held-out \(R^2\) against threshold for each equation (solid = forward, dashed = backward; shaded = ±1 SE across left-out worms; circle = chosen by the 1-SE rule). The N2 forward curves (blue) have very wide bands, because worms differ a lot. unc-4 backward \(\dot a_1\) is negative at every threshold. \(\dot a_4\) is poorly predicted everywhere (≤ 0.16).</figcaption>
+            </figure>
+            <figure class="fig">
+              <a href="img/pca/sindy_coefficients.png"><img src="img/pca/sindy_coefficients.png" alt="Heat maps of selected SINDy coefficients for each equation, terms by strain and direction" loading="lazy"></a>
+              <figcaption><b>Figure 18.</b> Selected coefficients (blank = dropped). The \(\dot a_2\leftarrow a_3\) and \(\dot a_3\leftarrow a_2\) entries are present everywhere, with opposite signs and a sign flip between forward and backward. unc-7 forward keeps many small cubic terms.</figcaption>
+            </figure>
+            <p>For example, the N2 forward model (units: amplitude per second):</p>
+            \[ \begin{aligned}
+              \dot a_1 &amp;= 0.104 - 0.691\,a_3 + 1.200\,a_4\\
+              \dot a_2 &amp;= -0.035 + 1.117\,a_3\\
+              \dot a_3 &amp;= -0.065 - 1.049\,a_2\\
+              \dot a_4 &amp;= -0.026 - 0.529\,a_1 + 0.578\,a_2 + 0.296\,a_3 + 0.008\,a_1^3 - 0.025\,a_1^2a_2 + 0.028\,a_1a_2^2 - 0.020\,a_2^3 - 0.022\,a_3^3
+            \end{aligned} \]
+            <div class="table-wrap"><table>
+              <thead><tr><th>Model</th><th class="num">frames</th><th class="num">terms \(\dot a_{1..4}\)</th><th class="num">CV \(R^2\) \(\dot a_1\)</th><th class="num">\(\dot a_2\)</th><th class="num">\(\dot a_3\)</th><th class="num">\(\dot a_4\)</th><th class="num">linear CV \(\dot a_{1..4}\)</th></tr></thead>
+              <tbody>
+                <tr><td>N2 forward</td><td class="num">76,100</td><td class="num">2 / 1 / 1 / 8</td><td class="num">0.13 ± 0.21</td><td class="num">0.13 ± 0.27</td><td class="num">0.17 ± 0.16</td><td class="num">0.07 ± 0.10</td><td class="num">0.16 / 0.08 / 0.13 / 0.00</td></tr>
+                <tr><td>N2 backward</td><td class="num">31,268</td><td class="num">1 / 1 / 1 / 8</td><td class="num">0.16 ± 0.06</td><td class="num">0.36 ± 0.07</td><td class="num">0.40 ± 0.07</td><td class="num">0.07 ± 0.04</td><td class="num">0.16 / 0.36 / 0.42 / 0.03</td></tr>
+                <tr><td>unc-4 forward</td><td class="num">32,229</td><td class="num">11 / 3 / 1 / 8</td><td class="num">0.30 ± 0.02</td><td class="num">0.58 ± 0.03</td><td class="num">0.43 ± 0.05</td><td class="num">0.14 ± 0.03</td><td class="num">0.29 / 0.60 / 0.49 / 0.11</td></tr>
+                <tr><td>unc-4 backward</td><td class="num">10,928</td><td class="num">2 / 1 / 1 / 8</td><td class="num">−0.09 ± 0.11</td><td class="num">0.44 ± 0.05</td><td class="num">0.41 ± 0.06</td><td class="num">0.05 ± 0.06</td><td class="num">−0.19 / 0.45 / 0.44 / −0.01</td></tr>
+                <tr><td>unc-7 forward</td><td class="num">62,962</td><td class="num">11 / 6 / 9 / 8</td><td class="num">0.22 ± 0.02</td><td class="num">0.46 ± 0.02</td><td class="num">0.36 ± 0.04</td><td class="num">0.11 ± 0.01</td><td class="num">0.17 / 0.44 / 0.33 / 0.09</td></tr>
+                <tr><td>unc-7 backward</td><td class="num">52,559</td><td class="num">11 / 1 / 4 / 6</td><td class="num">0.13 ± 0.03</td><td class="num">0.42 ± 0.02</td><td class="num">0.36 ± 0.04</td><td class="num">0.05 ± 0.01</td><td class="num">0.05 / 0.42 / 0.36 / −0.01</td></tr>
+              </tbody>
+              <caption>From <code>sindy_results/equations.txt</code>. CV = mean held-out \(R^2\) ± SE over left-out worms (leave-one-worm-out in every case). Terms exclude the constant.</caption>
+            </table></div>
+            <p>The wave-pair block of each model is a near-pure rotation, \(\dot a_2=b\,a_3,\ \dot a_3=c\,a_2\) with \(bc&lt;0\), whose angular frequency is \(\sqrt{-bc}\). I computed this from the coefficients and compared it with the measured median wave speed from Step 5:</p>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Model</th><th class="num">\(b\) (\(\dot a_2\leftarrow a_3\))</th><th class="num">\(c\) (\(\dot a_3\leftarrow a_2\))</th><th class="num">\(\sqrt{-bc}/2\pi\) (cycles/s)</th><th class="num">data median |ω|</th></tr></thead>
+              <tbody>
+                <tr><td>N2 forward</td><td class="num">+1.117</td><td class="num">−1.049</td><td class="num">0.172</td><td class="num">0.164</td></tr>
+                <tr><td>N2 backward</td><td class="num">−1.067</td><td class="num">+1.226</td><td class="num">0.182</td><td class="num">0.134</td></tr>
+                <tr><td>unc-4 forward</td><td class="num">+0.440</td><td class="num">−0.446</td><td class="num">0.070</td><td class="num">0.067</td></tr>
+                <tr><td>unc-4 backward</td><td class="num">−0.403</td><td class="num">+0.410</td><td class="num">0.065</td><td class="num">0.062</td></tr>
+                <tr><td>unc-7 forward</td><td class="num">+0.759</td><td class="num">−0.707</td><td class="num">0.117</td><td class="num">0.100</td></tr>
+                <tr><td>unc-7 backward</td><td class="num">−0.837</td><td class="num">+0.962</td><td class="num">0.143</td><td class="num">0.114</td></tr>
+              </tbody>
+              <caption>Ignores the other terms in \(\dot a_2,\dot a_3\) (e.g. −0.084 \(a_2\) in unc-4 forward and −0.169 \(a_2\) in unc-7 forward, which damp the rotation). Data column from <code>strain_comparison/summary.json</code>, measured with a different smoothing window.</caption>
+            </table></div>
+            <div class="callout result"><span class="title">Result</span><p>The data choose the same core in every model: a harmonic rotation of \((a_2,a_3)\) at close to the observed wave frequency (within 0.02 cycles/s of the data for forward models), whose sense reverses with direction. As a consistency check, for N2 forward \(d\operatorname{atan2}(a_3,a_2)/dt=-(1.049a_2^2+1.117a_3^2)/r^2&lt;0\), matching the calibration "forward = negative raw phase velocity". Beyond the wave pair, SINDy adds little predictive power: nonlinear CV \(R^2\) is within one SE of the linear baseline for \(\dot a_2,\dot a_3\), and \(\dot a_4\) is barely predictable (≤ 0.14).</p></div>
+            <div class="callout fix"><span class="title">Troubleshooting</span><p>The first threshold rule (Dec 1 to Dec 7) chose the sparsest model within a fixed 0.01 of the best CV \(R^2\). Because the CV curves are nearly flat, this often chose tiny thresholds: N2 forward \(\dot a_3\) kept 26 terms and unc-4 forward \(\dot a_4\) kept 17, with no real gain in held-out score. On Dec 8 I switched to the 1-SE rule, which scales the tolerance with the actual worm-to-worm uncertainty. N2 forward \(\dot a_3\) dropped to the single term \(-1.049\,a_2\) at the same CV within error. Earlier still, with only 3 unc-4 worms, unc-4 backward had 3,964 frames and CV \(R^2\) of −1.27 (\(\dot a_1\)) and −1.11 (\(\dot a_4\)). Adding five worms (10,928 frames) brought them to −0.09 and 0.05.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>N2 forward has the most frames but the worst CV error bars (SE 0.10 to 0.27), because N2 worms differ a lot in speed (Figure 9). One model for "N2 forward" may simply be the wrong level of description. unc-4 backward \(\dot a_1\) is worse than predicting the mean for a new worm.</p></div>
+          </section>
+
+          <section class="step" id="step-stability">
+            <h3>Which coefficients survive a worm bootstrap?</h3>
+            <p>Each equation was refit at its chosen threshold on 200 resamples of whole worms.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>STLSQ is discontinuous: a small change in the data can push a term just above or below the threshold. A term that appears in the full fit but in only half of the resamples, or whose sign changes across them, should not be interpreted. Resampling worms rather than frames targets the relevant variability.</p></div>
+            <figure class="fig">
+              <a href="img/pca/sindy_stability.png"><img src="img/pca/sindy_stability.png" alt="Heat maps of bootstrap inclusion probability for each term, equation, strain and direction, with full-data coefficients and stars for robust terms" loading="lazy"></a>
+              <figcaption><b>Figure 19.</b> Colour = how often a term is kept in 200 worm resamples; number = full-data coefficient; * = 95% interval excludes 0. The \(a_2\)–\(a_3\) rotation row is dark and starred in all six models. Most cubic terms are pale (kept in fewer than half of the resamples) or unstarred. Some row labels overlap in the saved figure.</figcaption>
+            </figure>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Model</th><th class="num">terms kept</th><th class="num">robust</th><th>Robust terms outside the wave pair</th></tr></thead>
+              <tbody>
+                <tr><td>N2 forward</td><td class="num">12</td><td class="num">4</td><td>\(\dot a_1\): \(a_3\) [−0.82, −0.48]; \(\dot a_4\): \(a_1\) [−0.61, −0.17]. The large \(\dot a_1\leftarrow a_4\) (1.20) is kept in 97% of resamples but its interval reaches 0.</td></tr>
+                <tr><td>N2 backward</td><td class="num">11</td><td class="num">6</td><td>\(\dot a_1\): \(a_3\); \(\dot a_4\): \(a_2\), \(a_4\), \(a_2^3\)</td></tr>
+                <tr><td>unc-4 forward</td><td class="num">23</td><td class="num">12</td><td>\(\dot a_1\): \(a_1\), \(a_3\) and four small cubics; \(\dot a_4\): \(a_2\) and three small cubics</td></tr>
+                <tr><td>unc-4 backward</td><td class="num">12</td><td class="num">2</td><td>none (only the wave pair)</td></tr>
+                <tr><td>unc-7 forward</td><td class="num">34</td><td class="num">12</td><td>\(\dot a_2\): \(a_2\), \(a_1^2a_3\), \(a_1a_3^2\); \(\dot a_3\): \(a_1\), \(a_1^2a_2\), \(a_1a_4^2\); \(\dot a_1\): \(a_3\); \(\dot a_4\): \(a_2\), \(a_3\), \(a_2^3\)</td></tr>
+                <tr><td>unc-7 backward</td><td class="num">22</td><td class="num">10</td><td>\(\dot a_1\): \(a_2\), \(a_3\), \(a_2^3\), \(a_3^3\); \(\dot a_4\): \(a_2\), \(a_1^3\), \(a_2^3\), \(a_3^3\)</td></tr>
+              </tbody>
+              <caption>Counted from <code>equations.txt</code> / <code>sindy_bootstrap.csv</code>. "Terms kept" excludes constants. Intervals are 95% bootstrap percentiles.</caption>
+            </table></div>
+            <div class="callout result"><span class="title">Result</span><p>The wave rotation is the only structure that is robust in every strain and direction. A consistent second-tier finding is the coupling of the bend mode \(a_1\) to the wave (\(\dot a_1\leftarrow a_3\) is robust in N2 forward, N2 backward, unc-4 forward and both unc-7 models, with a sign that flips with direction). The posture's overall bend appears to be advected along with the wave. Most cubic terms (coefficients of order 0.01 to 0.06) are not reproducible across worms.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>With 8 or 9 worms, a bootstrap over worms is coarse: many resamples contain the same few animals. The intervals should be read as indicative, not as exact 95% coverage.</p></div>
+          </section>
+
+          <section class="step" id="step-sim">
+            <h3>Simulations: bout replays, free runs and worm movies</h3>
+            <p>Each model was integrated from the start of the three longest real bouts (up to 10 s) and overlaid on the data in the \((a_2,a_3)\) plane, then run freely for 60 s. <code>sindy_movie.py</code> turns a model into a moving worm: amplitudes → angles → midline, placed on top of a real worm at the start of a bout and propelled by resistive force theory, next to the real worm.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>A good one-step derivative fit (\(R^2\)) does not guarantee good trajectories, because errors compound. Simulation is the real test of whether the equations describe crawling. The movie puts the posture dynamics in physical units, so I can see whether the model makes a worm-like gait.</p></div>
+            <figure class="fig wide">
+              <a href="img/pca/sindy_simulations.png"><img src="img/pca/sindy_simulations.png" alt="Grid of a2 versus a3 trajectories: data in grey and model in colour for three bouts per strain and direction, plus a 60 second free run" loading="lazy"></a>
+              <figcaption><b>Figure 20.</b> Rows: strain × direction. Columns 1 to 3: real bout (grey) and model started from the same point (colour). Column 4: 60 s free run (drawn only up to divergence). N2 models trace clean circles of roughly the data radius, but the real bouts wander off them, often within one cycle. unc-4 forward spirals inward. unc-7 forward produces large, distorted loops well outside the data and an erratic free run.</figcaption>
+            </figure>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Model</th><th>60 s free run (current models)</th><th class="num">phase velocity before divergence (cycles/s)</th><th class="num">sim / data radius</th><th>Same test, earlier "tol" models (Dec 5)</th></tr></thead>
+              <tbody>
+                <tr><td>N2 forward</td><td>diverges after 6.5 s</td><td class="num">n/a</td><td class="num">n/a / 2.72</td><td>diverges after 8.5 s</td></tr>
+                <tr><td>N2 backward</td><td>diverges after 34.5 s</td><td class="num">−0.183</td><td class="num">2.96 / 2.79</td><td>sustained wave, −0.182 cycles/s, radius 2.97</td></tr>
+                <tr><td>unc-4 forward</td><td>diverges after 30.8 s</td><td class="num">−0.012</td><td class="num">6.54 / 2.76</td><td>diverges after 22.2 s</td></tr>
+                <tr><td>unc-4 backward</td><td>diverges after 47.1 s</td><td class="num">−0.064</td><td class="num">2.16 / 2.35</td><td>diverges after 26.9 s</td></tr>
+                <tr><td>unc-7 forward</td><td>diverges after 58.1 s</td><td class="num">+0.234</td><td class="num">3.97 / 1.69</td><td>sustained wave, +0.053 cycles/s, radius 3.86</td></tr>
+                <tr><td>unc-7 backward</td><td>diverges after 38.1 s</td><td class="num">−0.139</td><td class="num">6.18 / 1.78</td><td>diverges after 18.3 s</td></tr>
+              </tbody>
+              <caption>From <code>sindy_results/summary.csv</code> (current) and the Dec 7 commit of the same file. Phase velocity and radius are measured over the finite part of the second half of the run (N2 forward diverged before it). Divergence = any \(|a|\) above 5× the data maximum.</caption>
+            </table></div>
+            <h4>Worm movies</h4>
+            <p>Left: the real worm, with its raw skeleton in µm and its state label. Centre: the simulated worm (SINDy + RFT, \(C_n/C_t=10\)) started on top of it. Right: the \((a_2,a_3)\) plane with the data cloud, the real trail and the model trail. Playback is real time at 20 fps.</p>
+            <div class="fig-row">
+              <figure class="fig">
+                <a href="img/pca/N2_forward.gif"><img src="img/pca/N2_forward.gif" alt="Animated: real N2 worm crawling forward next to a simulated worm driven by the N2 forward SINDy model" loading="lazy"></a>
+                <figcaption><b>Movie 1.</b> N2 forward model, started at a typical forward bout (3.8 s, auto-selected as the bout ≥ 3 s with median wave speed closest to the median bout). The model covers roughly two-thirds of a cycle on a ring of about the data radius and makes a plausible undulating worm. The real worm's trajectory in the plane is lumpier and smaller.</figcaption>
+              </figure>
+              <figure class="fig">
+                <a href="img/pca/N2_backward.gif"><img src="img/pca/N2_backward.gif" alt="Animated: real N2 worm moving backward next to a simulated worm whose model leaves the range of real postures after 1.1 seconds" loading="lazy"></a>
+                <figcaption><b>Movie 2.</b> N2 backward model, auto-selected backward bout (3.3 s). From this start the model leaves the range of real postures after 1.1 s (it runs off to \(a_2\approx5\)). The simulated worm is frozen and greyed out from that point.</figcaption>
+              </figure>
+            </div>
+            <figure class="fig">
+              <a href="img/pca/worm_movie_3.gif"><img src="img/pca/worm_movie_3.gif" alt="Animated: real N2 worm next to a simulated worm driven by the N2 backward SINDy model for 6 seconds" loading="lazy"></a>
+              <figcaption><b>Movie 3.</b> The same N2 backward model, but started on a different worm (L_2012_02_09) and run for 6 s. Here it stays on a steady ring of radius about 3.9 for the whole window. Together with Movie 2, this shows that whether the model stays bounded depends on the starting posture.</figcaption>
+            </figure>
+            <div class="callout result"><span class="title">Result</span><p>The models reproduce a body wave of the right size and frequency for a few seconds from typical starting points, and RFT turns it into a worm-like crawl. None of the current models is globally stable. Each eventually leaves the data's range, sometimes within a second (Movie 2), and none reproduces the real switching between forward, backward and paused. SINDy here captures the oscillator, not the behaviour.</p></div>
+            <div class="callout fix"><span class="title">Troubleshooting</span><p>In early movie runs, a model that was blowing up made very fast, unphysical posture changes, and RFT converted these into large jumps of the simulated worm across the plate. <code>sindy_movie.py</code> now stops the model as soon as any mode leaves 1.2× the 99.9th percentile of real amplitudes, and greys the worm out at that point ("model left the range of real postures"). Before trusting simulated speeds, the script also prints the net speed RFT predicts from the real worm's own postures next to its measured speed, as a check on the drag ratio. Those printed values were not saved, so I cannot quote them here.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>All movies were rendered on Dec 5, before the Dec 8 switch to the 1-SE threshold rule. They therefore use the earlier, less sparse "tol" models, not the equations listed above. The table shows that this matters: under the old rule N2 backward was stable for 60 s, and under the new rule it diverges at 34.5 s. The exact command-line options for each movie were not recorded. What I can infer from the GIFs: Movies 1 and 2 match the script's automatic bout selection (durations equal to the chosen bout), and Movie 3 used a fixed 6 s duration and a chosen worm. Two other renders are not shown. <code>worm_movie.gif</code> is the same N2 backward model for 6 s on a worm that is mostly paused, so it is less informative than Movie 3. <code>N2_forward3.gif</code> is the N2 forward model started on a different worm (R_2010_03_04) that barely moves and is labelled backward, so the comparison is not like-for-like. Both should be re-rendered with the current models.</p></div>
+          </section>
+        </div>
+
+        <h2 id="troubleshooting">Troubleshooting log</h2>
+        <p>In rough chronological order, reconstructed from the commit history (Nov 20 to Dec 9) and the comments in the scripts.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>When</th><th>Problem</th><th>Diagnosis / fix</th></tr></thead>
+          <tbody>
+            <tr><td>Nov 20 → Dec 1</td><td>Ventral side and head orientation</td><td>The first loader used one sign per file from metadata, asked for manual flips, and ignored the WCON <code>head</code> field. It was rewritten to orient frames head-first ("R" frames reversed, "?" frames dropped) and to use the per-frame CW/CCW ventral sign.</td></tr>
+            <tr><td>Nov 25</td><td>Is 4 modes enough?</td><td>Added the reconstruction analysis (Figure 3). Variance alone did not show how bad 3 modes are at the head and tail.</td></tr>
+            <tr><td>Dec 1</td><td>Which way is forward?</td><td>Eigenvector signs are arbitrary. Rather than trust the strain's median direction, the sign is calibrated against centroid motion toward the head on N2, with the median rule printed as a cross-check.</td></tr>
+            <tr><td>Dec 1</td><td>Flickering direction labels and tracking gaps</td><td>Bridged gaps ≤ 0.3 s (phase and centroid only), added hysteresis thresholds, merged same-direction bouts across short pauses, and dropped bouts &lt; 0.5 s.</td></tr>
+            <tr><td>Dec 1</td><td>Pooled statistics dominated by single worms</td><td>Every metric is also reported per worm (<code>per_worm.csv</code>, Figure 9), with worms as the unit in all later CV and tests.</td></tr>
+            <tr><td>Dec 1 → Dec 5</td><td>Too few animals (5 N2, 3 unc-4)</td><td>Expanded to 9 N2, 8 unc-4 and a third strain (8 unc-7). This flipped the sign of the N2 \(a_1\) backward-forward shift and rescued the unc-4 backward SINDy fit, which had CV \(R^2\) as low as −1.27.</td></tr>
+            <tr><td>Dec 5</td><td>Blank example panels in <code>eigenworms.png</code></td><td>The first 10 s of the first file can be untracked. The script now picks the well-tracked window with the most wave cycles.</td></tr>
+            <tr><td>Dec 5</td><td>Movie worm thrown across the plate</td><td>A diverging model gave huge posture velocities and therefore huge RFT displacements. The model is now stopped once it leaves the observed amplitude range.</td></tr>
+            <tr><td>Dec 7</td><td>ω memory confounded by pausing</td><td>Added per-worm memory with rank tests, and a crawl-only version. Fixed an array-length mismatch from per-bout lag rounding.</td></tr>
+            <tr><td>Dec 8</td><td>SINDy models bloated (up to 26 terms) without better CV</td><td>Replaced the fixed tolerance with the 1-SE rule across left-out worms, and added a 200-resample worm bootstrap for term stability.</td></tr>
+            <tr><td>Dec 8</td><td>Sparser models are less stable</td><td>Not fixed. Under the new rule all six models diverge in 60 s, including N2 backward, which was stable before. See open questions.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="next">Open questions &amp; next steps</h2>
+        <ul>
+          <li><b>Re-render the movies</b> with the current (1-SE) models, and record the exact command lines and the RFT speed-check output next to each GIF.</li>
+          <li><b>Stability by construction.</b> Every model diverges eventually. Options: constrain the wave block to a rotation plus a radial term \(\dot r=\alpha r-\beta r^3\) (a Hopf normal form) so that a limit cycle is built in; fit in polar coordinates \((r,\varphi)\) instead of \((a_2,a_3)\); or use a stability-promoting SINDy variant. I have not tried any of these yet.</li>
+          <li><b>Switching.</b> Separate forward/backward models cannot reverse. A next step is a switching (hybrid) model, or adding noise with the measured \(\sigma(\varphi,\omega)\) to the Langevin map, then checking whether simulated bout-length distributions match Figure 7.</li>
+          <li><b>Mode ordering.</b> Why is the whole-body bend the first mode here when the wave pair comes first in Stephens et al.? Check whether excluding turns and coils (large \(|a_1|\)) restores the paper's ordering.</li>
+          <li><b>Elliptical ring vs real speed modulation.</b> Test whether the twice-per-cycle pattern in \(F(\varphi,\omega)\) survives after rescaling \(a_2,a_3\) to make the ring circular.</li>
+          <li><b>Thresholds for slow strains.</b> Redo the unc-4 time budget with thresholds scaled to each strain's own wave speed, to separate "paused" from "very slow".</li>
+          <li><b>Alleles.</b> unc-4 pools two alleles (e120, gk705). The two gk705 worms with low tracking coverage may deserve separate treatment.</li>
+          <li><b>Multiple comparisons.</b> Apply a correction (or pre-register a small set of metrics) before claiming the weaker per-worm differences (p ≈ 0.002 to 0.02).</li>
+        </ul>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <a href="index.html">← All COMP2026 projects</a> · Iris Reed · PHYS 7321 Computational Physics, Fall 2026
+  </footer>
+  <script src="../js/site.js"></script>
+</body>
+</html>

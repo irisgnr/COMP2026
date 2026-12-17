@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>COMP2026 · Iris Reed</title>
+  <meta name="description" content="Portfolio for PHYS 7321 Computational Physics (COMP2026), Fall 2026, Northeastern University.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/style.css">
+  <script>
+    window.MathJax = { tex: { inlineMath: [["\\(", "\\)"]], displayMath: [["\\[", "\\]"]] } };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="inner">
+      <a class="brand" href="../index.html">Iris Reed</a>
+      <nav class="nav">
+        <a href="../index.html">Home</a>
+        <a href="../about.html">About</a>
+        <a href="index.html" class="active">COMP2026</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="eyebrow">PHYS 7321 · Northeastern University · Fall 2026</div>
+    <h1>COMP2026: Computational Physics</h1>
+    <p class="lede">Three portfolio projects. Each began as a 100-minute agentic coding session in class and grew into a longer piece of work. On each page I lay out the goal, the technique, every result so far, and the reasoning and troubleshooting behind each step.</p>
+
+    <div class="cards">
+      <a class="card" href="statistics.html">
+        <div class="thumb"><img src="img/thumb_statistics.png" alt="MCLMC to NUTS efficiency ratio versus coupling on a 32×32 lattice"></div>
+        <div class="body">
+          <div class="kicker">Project 1 · Statistics &amp; Monte Carlo</div>
+          <h3>Microcanonical Langevin Monte Carlo vs NUTS</h3>
+          <p>Benchmarking MCLMC against NUTS on 2D lattice \(\phi^4\), a partial reproduction of Robnik &amp; Seljak (2023), and then on field-level cosmological inference, checking both speed and bias.</p>
+          <span class="more">Read project →</span>
+        </div>
+      </a>
+
+      <a class="card" href="cnn.html">
+        <div class="thumb"><img src="img/thumb_cnn.png" alt="Projected total-matter density map from a CAMELS IllustrisTNG simulation"></div>
+        <div class="body">
+          <div class="kicker">Project 2 · Convolutional Neural Networks</div>
+          <h3>Cosmology from Dark-Matter Maps with CNNs</h3>
+          <p>A CNN on CAMELS total-matter maps infers \(\Omega_m\) and \(\sigma_8\) 2–3× more precisely than the power spectrum. I test which scales carry that information, how badly baryons bias it, and turn it into calibrated posteriors with neural posterior estimation.</p>
+          <span class="more">Read project →</span>
+        </div>
+      </a>
+
+      <a class="card" href="pca.html">
+        <div class="thumb"><img src="img/thumb_pca.png" alt="The first four eigenworms of N2 C. elegans posture"></div>
+        <div class="body">
+          <div class="kicker">Project 3 · Finding Structure in Data</div>
+          <h3>Eigenworms, Phase Dynamics and SINDy for <i>C. elegans</i></h3>
+          <p>PCA "eigenworms" of wild-type N2 and the unc-4 and unc-7 mutants, a phase model of the body wave, and sparse SINDy equations for the mode dynamics, checked against simulated worm movies.</p>
+          <span class="more">Read project →</span>
+        </div>
+      </a>
+    </div>
+
+    <div class="prose">
+      <h2>About the course</h2>
+      <p>PHYS 7321 (taught by Jim Halverson) splits each week into a <em>manual</em> session, with lecture and agent-free coding, and an <em>agentic</em> session, where the goal is to push a more advanced idea as far as possible with coding agents. Each portfolio project grew from one agentic session (a "seed") into 10–15 hours of work.</p>
+      <p>I used coding agents throughout. I made the analysis decisions and did the verification: free-field and exact-posterior checks for the samplers, power-spectrum and Fisher baselines for the CNN, and cross-validation, bootstrap and free-run simulations for the worm dynamics. Each page states what is settled and what is still open.</p>
+      <p class="muted">Source code: <a href="https://github.com/irisgnr/COMP2026/tree/main/agentic">github.com/irisgnr/COMP2026/agentic</a></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <a href="../index.html">Iris Reed</a> · PHYS 7321 Computational Physics, Fall 2026
+  </footer>
+</body>
+</html>
