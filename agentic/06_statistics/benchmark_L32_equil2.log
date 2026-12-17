@@ -1,0 +1,25 @@
+
+=== Step 2: MCLMC vs NUTS on interacting phi^4 (L = 32, m2 = -4.0) ===
+ratio = MCLMC / NUTS ESS per gradient, shown as sampling only | incl. tuning
+  lam seed               all              bulk                k0  tau0 MCLMC/NUTS NUTS steps    eps      L  time
+ 4.50  reference: 16 x 20000 NUTS samples, tau(k=0) = 110 samples, rel. error of k=0 mode ~ 0.019  [1366s]
+ 4.50    0      7.7 |    7.6      7.8 |    7.6      6.5 |    6.6     283/97             38.6   6.72  57.31  700s
+           ESS/grad sampling only, MCLMC / NUTS: all 0.1946 / 0.0252   bulk 0.1980 / 0.0255   k0 0.0021 / 0.0003
+ 4.50    1      8.0 |    7.7      8.0 |    7.7      6.1 |    6.3     267/103            35.3   6.77  52.08  416s
+           ESS/grad sampling only, MCLMC / NUTS: all 0.2045 / 0.0256   bulk 0.2070 / 0.0259   k0 0.0019 / 0.0003
+ 4.50    2      7.4 |    7.8      7.4 |    7.8      6.7 |    6.8     281/106            35.6   6.67  56.13  442s
+           ESS/grad sampling only, MCLMC / NUTS: all 0.2016 / 0.0273   bulk 0.2033 / 0.0276   k0 0.0019 / 0.0003
+ 4.25  reference: 16 x 20000 NUTS samples, tau(k=0) = 208 samples, rel. error of k=0 mode ~ 0.011  [1706s]
+ 4.25    0     13.0 |    9.3     13.0 |    9.3      6.6 |    6.7     636/206            31.2   6.79  36.85  470s
+           ESS/grad sampling only, MCLMC / NUTS: all 0.1183 / 0.0091   bulk 0.1186 / 0.0092   k0 0.0011 / 0.0002
+ 4.25    1      2.9 |    4.5      3.0 |    4.5      8.1 |    8.2     427/234            31.0   6.74  49.61  456s
+           ESS/grad sampling only, MCLMC / NUTS: all 0.0520 / 0.0177   bulk 0.0523 / 0.0177   k0 0.0013 / 0.0002
+ 4.25    2      5.2 |    6.3      5.1 |    6.3      6.3 |    6.5     529/244            31.1   6.70  43.58  453s
+           ESS/grad sampling only, MCLMC / NUTS: all 0.1538 / 0.0294   bulk 0.1541 / 0.0300   k0 0.0012 / 0.0002
+
+summary over seeds: ratio MCLMC/NUTS, mean +- std (sampling only | incl. tuning)
+ 4.50  all:   7.7 +-  0.3 |   7.7 +-  0.1   bulk:   7.7 +-  0.3 |   7.7 +-  0.1   k0:   6.4 +-  0.2 |   6.6 +-  0.2
+ 4.25  all:   7.0 +-  4.3 |   6.7 +-  2.0   bulk:   7.0 +-  4.3 |   6.7 +-  2.0   k0:   7.0 +-  0.8 |   7.1 +-  0.8
+saved benchmark_L32_equil2.png
+total time 6014s
+exit 0

@@ -233,7 +233,7 @@ def ess_per_grad(b2, grads_cum, warm_grads):
 # Samplers
 # ----------------------------------------------------------------------------
 def run_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, desired_energy_var=5e-4,
-              diag_precond=False):
+              diag_precond=False, eps_scale=1.0):
     init_key, tune_key, run_key, x_key = jax.random.split(key, 4)
     state = blackjax.mcmc.mclmc.init(prob.initial_position(x_key), prob.logdensity,
                                      init_key)
@@ -242,6 +242,9 @@ def run_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, desired_energy_var=5e-4
         mclmc_kernel=kernel, num_steps=n_tune, state=state, rng_key=tune_key,
         logdensity_fn=prob.logdensity, desired_energy_var=desired_energy_var,
         diagonal_preconditioning=diag_precond)
+    # eps_scale < 1 backs the step size off from the tuned value, away from the
+    # integrator's stability edge (the tuner tends to settle right at it).
+    params = params._replace(step_size=params.step_size * eps_scale)
     alg = blackjax.mclmc(prob.logdensity, L=params.L, step_size=params.step_size,
                          inverse_mass_matrix=params.inverse_mass_matrix)
     E2j, V2j = jnp.asarray(E2), jnp.asarray(V2)
@@ -266,7 +269,8 @@ def run_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, desired_energy_var=5e-4
                 energy_var=float(np.mean(dE**2) / (prob.d + 2)))
 
 
-def run_adjusted_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, target_accept=0.9):
+def run_adjusted_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, target_accept=0.9,
+                       n_steps=2.0):
     """Adjusted MCLMC (Robnik et al., "MAMS"): MCLMC trajectories with a
     Metropolis accept/reject step, so integration errors cannot bias the
     result. Number of integration steps per proposal is random with mean
@@ -282,7 +286,7 @@ def run_adjusted_mclmc(prob, E2, V2, key, n_samples, n_tune=5000, target_accept=
     state, params, n_tune_int = blackjax.adjusted_mclmc_find_L_and_step_size(
         mclmc_kernel=kernel, logdensity_fn=prob.logdensity, num_steps=n_tune,
         state=state, rng_key=tune_key, target=target_accept,
-        diagonal_preconditioning=False)
+        diagonal_preconditioning=False, target_num_integration_steps=float(n_steps))
     avg = params.L / params.step_size
     E2j, V2j = jnp.asarray(E2), jnp.asarray(V2)
 
@@ -371,10 +375,21 @@ if __name__ == "__main__":
     ap.add_argument("--samples", type=int, default=None)
     ap.add_argument("--samplers", default="mclmc,nuts,hmc")
     ap.add_argument("--precond", choices=["none", "fourier", "both"], default="both")
+    ap.add_argument("--amclmc-steps", default="2",
+                    help="comma list of mean integration steps per proposal for amclmc; "
+                         "samples and tuning proposals scale as 2/steps so every variant "
+                         "gets the same gradient budget")
+    ap.add_argument("--mclmc-eps-scale", type=float, default=1.0,
+                    help="multiply the tuned MCLMC step size by this factor")
     args = ap.parse_args()
     n_chains = args.chains or (2 if args.quick else 4)
     n_samples = args.samples or (2000 if args.quick else 10000)
-    samplers = args.samplers.split(",")
+    samplers = []
+    for name in args.samplers.split(","):
+        if name == "amclmc":
+            samplers += [f"amclmc{s}" for s in args.amclmc_steps.split(",")]
+        else:
+            samplers.append(name)
     preconds = {"none": [False], "fourier": [True], "both": [False, True]}[args.precond]
 
     t0 = time.time()
@@ -400,12 +415,16 @@ if __name__ == "__main__":
         for name in samplers:
             t1 = time.time()
             if name == "mclmc":
-                runs = [run_mclmc(prob, E2, V2, k, n_samples) for k in keys]
+                runs = [run_mclmc(prob, E2, V2, k, n_samples, eps_scale=args.mclmc_eps_scale)
+                        for k in keys]
                 info = (f"eps = {np.mean([r['eps'] for r in runs]):.3f}, "
                         f"L = {np.mean([r['L'] for r in runs]):.2f}, "
                         f"<dE^2>/d = {np.mean([r['energy_var'] for r in runs]):.1e}")
-            elif name == "amclmc":
-                runs = [run_adjusted_mclmc(prob, E2, V2, k, n_samples) for k in keys]
+            elif name.startswith("amclmc"):
+                st = float(name[len("amclmc"):])
+                runs = [run_adjusted_mclmc(prob, E2, V2, k, max(int(n_samples * 2 / st), 1000),
+                                           n_tune=max(int(5000 * 2 / st), 1000), n_steps=st)
+                        for k in keys]
                 info = (f"eps = {np.mean([r['eps'] for r in runs]):.3f}, "
                         f"L = {np.mean([r['L'] for r in runs]):.2f}, "
                         f"accept = {np.mean([r['accept'] for r in runs]):.2f}, "
