@@ -1,0 +1,45 @@
+### calibrate + mock (16:50)
+box 25.0 Mpc/h, 20^3 modes (1.250 Mpc/h cells, slab 4 cells), nbody; 23 2D modes with |k| < 1.0 h/Mpc; eps = 0.1  [5s setup]
+calibration on 405 CV maps vs 64 model realizations at the fiducial cosmology
+   k [h/Mpc]  modes   P_CAMELS    P_model      T
+       0.251      2  1.523e-02  1.566e-02  0.986
+       0.355      2  1.022e-02  8.103e-03  1.123
+       0.503      2  9.819e-03  8.096e-03  1.101
+       0.562      4  8.025e-03  5.664e-03  1.190
+       0.711      2  6.945e-03  4.396e-03  1.257
+       0.754      2  7.514e-03  5.875e-03  1.131
+       0.795      4  6.360e-03  4.290e-03  1.218
+       0.906      4  5.755e-03  3.632e-03  1.259
+  mean (k = 0): CAMELS 0.3001 +- 0.1235, model 0.3175 +- 0.1249
+saved camels_calibration.npz
+mock map from the model at Omega_m = 0.3, sigma_8 = 0.8
+  chain 0: eps 64.792, L 74.5, <dE^2>/d 2.5e-05, shrinks 1; Om 0.337 +- 0.110, s8 0.804 +- 0.117; tau 9, 9; grads 20000 + 9000  [1256s]
+  pooled: Om 0.3375 +- 0.1101, s8 0.8043 +- 0.1167
+### CV simulation 0 (17:11)
+box 25.0 Mpc/h, 20^3 modes (1.250 Mpc/h cells, slab 4 cells), nbody; 23 2D modes with |k| < 1.0 h/Mpc; eps = 0.1  [2s setup]
+CV simulation 0, map 0 (truth Omega_m = 0.3, sigma_8 = 0.8)
+  chain 0: eps 1.078, L 53.2, <dE^2>/d 4.2e-07, shrinks 0; Om 0.388 +- 0.073, s8 0.803 +- 0.127; tau 1075, 522; grads 20000 + 4000  [1041s]
+  chain 1: eps 1.431, L 81.4, <dE^2>/d 8.2e-07, shrinks 1; Om 0.384 +- 0.070, s8 0.734 +- 0.081; tau 281, 271; grads 20000 + 14000  [1395s]
+  pooled: Om 0.3858 +- 0.0715, s8 0.7683 +- 0.1116
+### CNN k_max = 1 (17:51)
+LH maps (15000, 256, 256), params (1000, 6) (only Omega_m and sigma_8 matter for N-body)
+split OK: 12000 train / 1500 val / 1500 test maps, every simulation in exactly one set
+log10(map) mean 9.066, std 0.497
+prepared CNN inputs (12000, 1, 128, 128) etc. in 19s
+CNN with log-density k_max = 1 h/Mpc
+  training cosmo_cnn_kmax1.pt: 761,436 parameters, 10 epochs
+  epoch  1 | train -0.228 | val -0.803 | 93s  *best
+  epoch  2 | train -0.821 | val -0.833 | 91s  *best
+  epoch  3 | train -0.939 | val -0.491 | 88s
+  epoch  4 | train -0.977 | val -0.964 | 89s  *best
+  epoch  5 | train -1.016 | val -1.056 | 90s  *best
+  epoch  6 | train -1.043 | val -1.092 | 90s  *best
+  epoch  7 | train -1.051 | val -1.112 | 89s  *best
+  epoch  8 | train -1.064 | val -1.130 | 89s  *best
+  epoch  9 | train -1.061 | val -1.129 | 88s
+  epoch 10 | train -1.076 | val -1.130 | 89s  *best
+test set: RMSE Om 0.0753  s8 0.0836 | truth within 1 sigma 74% 71% | mean predicted sigma Om 0.0847 s8 0.0886
+CV set (405 maps at Om = 0.3, s8 = 0.8): mean prediction Om 0.3059 s8 0.8000 | scatter Om 0.0586 s8 0.0576 | mean predicted sigma Om 0.0904 s8 0.0908
+CV simulation 0, map 0: Om 0.342 +- 0.091, s8 0.709 +- 0.091
+saved cnn_kmax1_predictions.npz
+### done (18:07)

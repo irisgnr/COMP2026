@@ -47,22 +47,14 @@
           <li><a href="#methods">Methods</a></li>
           <li><a href="#results">Results</a>
             <ol>
-              <li><a href="#step-data">The maps</a></li>
-              <li><a href="#step-cnn">Baseline CNN</a></li>
-              <li><a href="#step-pk">Power-spectrum baseline</a></li>
-              <li><a href="#step-fisher">Is P(k) fully used?</a></li>
-              <li><a href="#step-logcut">Scale cuts: log filter</a></li>
-              <li><a href="#step-lincut">Scale cuts: linear filter</a></li>
-              <li><a href="#step-boot">Bootstrap error bars</a></li>
-              <li><a href="#step-hydro">Baryons: N-body models on hydro maps</a></li>
+              <li><a href="#step-pk">CNN vs. power spectrum</a></li>
+              <li><a href="#step-scales">Where the information lives</a></li>
+              <li><a href="#step-hydro">Baryons bias the N-body CNN</a></li>
               <li><a href="#step-hydrotrain">Training on hydro maps</a></li>
-              <li><a href="#step-npe">Neural posterior estimation</a></li>
-              <li><a href="#step-npecal">NPE calibration</a></li>
-              <li><a href="#step-npeconv">NPE convergence (170 vs 270 sims)</a></li>
+              <li><a href="#step-npe">Calibrated posteriors with NPE</a></li>
               <li><a href="#step-degen">Degeneracy and CV test</a></li>
             </ol>
           </li>
-          <li><a href="#troubleshooting">Troubleshooting log</a></li>
           <li><a href="#next">Open questions</a></li>
         </ol>
       </aside>
@@ -78,477 +70,175 @@
         <div class="summary">
           <h3>At a glance</h3>
           <ul>
-            <li>A 761k-parameter CNN trained on 12,000 N-body total-matter maps reaches test RMSE 0.0296 in \(\Omega_m\) and 0.0302 in \(\sigma_8\) per map. The best power-spectrum model reaches 0.0616 and 0.0853, and a Fisher forecast shows that no P(k)-based method can do much better than that.</li>
-            <li>The advantage persists after removing small scales: with only modes \(k \le 2\,h/\mathrm{Mpc}\) (scales above 3 Mpc/h) the CNN still beats P(k) using all scales, especially for \(\sigma_8\). Much of the extra information is non-Gaussian structure on large and intermediate scales.</li>
-            <li>The CNN trained on dark-matter-only maps is badly biased on hydrodynamic maps of the same universes (\(\sigma_8\) RMSE grows from 0.030 to 0.111, close to "no information"). Cutting small scales reduces the bias; training on hydro maps removes most of it (RMSE 0.031 / 0.035). Neither the shift nor the hydro-trained errors correlate strongly with the four feedback parameters.</li>
-            <li>The CNN's own Gaussian error bars are about 2× too wide. A normalizing flow trained on the CNN's outputs from separate simulations (NPE) gives posteriors with coverage within about 5 percentage points of nominal, slightly overconfident, with residual bias near the upper prior edges.</li>
-            <li>Posteriors show a mild positive \(\Omega_m\)–\(\sigma_8\) correlation (median +0.34), not the lensing-style \(S_8\) degeneracy. Across 27 same-cosmology CV simulations the scatter of the estimates has the same correlation (+0.40) as the posteriors claim (+0.41).</li>
+            <li>A CNN trained on 12,000 N-body total-matter maps reaches test RMSE 0.0296 in \(\Omega_m\) and 0.0302 in \(\sigma_8\) per map, versus 0.0616 and 0.0853 for the best power-spectrum model, which a Fisher forecast shows is already at the P(k) limit.</li>
+            <li>The advantage persists with only modes \(k \le 2\,h/\mathrm{Mpc}\): much of the extra information is non-Gaussian structure on large and intermediate scales.</li>
+            <li>The N-body CNN is badly biased on hydrodynamic maps (\(\sigma_8\) RMSE 0.030 → 0.111). Training on hydro maps removes most of the damage (0.031 / 0.035).</li>
+            <li>Neural posterior estimation turns the CNN's 2×-too-wide error bars into posteriors with coverage within about 5 percentage points of nominal.</li>
+            <li>There is no lensing-style \(S_8\) degeneracy; the mild positive \(\Omega_m\)–\(\sigma_8\) correlation in the posteriors (+0.41) matches the scatter across same-cosmology simulations (+0.40).</li>
           </ul>
         </div>
 
         <h2 id="goals">Goals</h2>
-        <p>The question is how much cosmological information a single projected matter map holds, and in what form. The specific goals I worked through, roughly in the order they came up:</p>
         <ol>
-          <li><b>Regress</b> \((\Omega_m, \sigma_8)\) from a 25 Mpc/h total-matter map with a CNN that also reports an uncertainty.</li>
-          <li><b>Benchmark</b> it against the matter power spectrum \(P(k)\), which contains all the information of a Gaussian field. Anything the CNN gains over P(k) measures non-Gaussian information. I also needed to show the P(k) baseline was not simply undertrained.</li>
-          <li><b>Locate the information in scale</b> by low-pass filtering the maps at \(k_{\max} = 2, 4, 8\,h/\mathrm{Mpc}\) and retraining.</li>
-          <li><b>Test robustness to baryons</b>: apply the N-body-trained models to the hydrodynamic twins of the same universes, then train on hydro maps instead.</li>
-          <li><b>Produce trustworthy uncertainties</b>: replace the CNN's Gaussian error bars with full posteriors from neural posterior estimation (NPE), and check their calibration.</li>
+          <li><b>Regress</b> \((\Omega_m, \sigma_8)\) from a single 25 Mpc/h total-matter map with a CNN that also reports an uncertainty.</li>
+          <li><b>Benchmark</b> it against the matter power spectrum \(P(k)\): anything the CNN gains measures non-Gaussian information.</li>
+          <li><b>Locate the information in scale</b> by low-pass filtering the maps and retraining.</li>
+          <li><b>Test robustness to baryons</b> using the hydrodynamic twins of the same universes.</li>
+          <li><b>Produce calibrated posteriors</b> with neural posterior estimation (NPE).</li>
         </ol>
 
         <h2 id="technique">Technique</h2>
 
         <h3>CNN regression with a learned error bar</h3>
-        <p>Each input map \(\Sigma(\mathbf{x})\) (projected mass per pixel) is log-transformed and standardized with statistics from training maps only, \(x = (\log_{10}\Sigma - \mu)/s\) with \(\mu = 9.066\), \(s = 0.497\), then average-pooled from 256² to 128² pixels. The labels are rescaled to \([0,1]\) over the prior range. The network outputs a mean \(\hat\theta\) and a log variance \(\log\hat\sigma^2\) for each parameter and is trained on the Gaussian negative log-likelihood</p>
+        <p>Each map is log-transformed, standardized and average-pooled from 256² to 128². The network outputs a mean \(\hat\theta\) and a log variance \(\log\hat\sigma^2\) per parameter and is trained on the Gaussian negative log-likelihood</p>
         \[ \mathcal{L} = \frac{1}{N}\sum_{n,j}\left[\tfrac12\log\hat\sigma_{nj}^2 + \frac{(\theta_{nj}-\hat\theta_{nj})^2}{2\hat\sigma_{nj}^2}\right], \]
-        <p>so it learns an error bar per map along with the prediction (heteroscedastic regression). The log variance is clamped to \([-12, 4]\) for stability.</p>
-        <p><b>Architecture.</b> Six convolutional blocks. Each block is two 3×3 convolutions with <i>circular</i> padding (the simulation box is periodic) plus a 2×2 stride-2 convolution that halves the image. Every convolution is followed by BatchNorm and LeakyReLU(0.2). Channels go 1 → 8 → 16 → 32 → 64 → 128 → 128, the image 128 → 2 pixels. Global average pooling feeds a head of Dropout(0.3) → Linear(128,128) → LeakyReLU → Dropout(0.3) → Linear(128,4). The network has 761,436 parameters. Width 8 rather than 16 was a speed choice; the code notes 16 is more accurate but about 3× slower on CPU.</p>
-        <p><b>Training.</b> AdamW (lr \(10^{-3}\), weight decay \(10^{-4}\)), one-cycle learning-rate schedule, batch 64, 10 epochs, random 90° rotations and flips as augmentation (the 8 elements of the dihedral group \(D_4\), since the universe has no preferred direction). I keep the weights with the lowest validation NLL and use the test set once.</p>
+        <p>so it learns an error bar per map. The architecture is six convolutional blocks with circular padding (the box is periodic) and a small dense head (761,436 parameters), trained for 10 epochs with random rotations and flips as augmentation.</p>
 
         <h3>Power-spectrum baseline</h3>
-        <p>For each map I compute the overdensity \(\delta = \Sigma/\bar\Sigma - 1\) and the 2D power spectrum</p>
-        \[ P(k) = \frac{L^2}{N^4}\,\big\langle |\tilde\delta(\mathbf{k})|^2 \big\rangle_{|\mathbf{k}|\in\text{bin}}, \qquad L = 25\,\mathrm{Mpc}/h,\; N = 256, \]
-        <p>in 25 log-spaced bins from 0.27 to 14.8 h/Mpc (fundamental mode \(k_f = 2\pi/L \approx 0.25\), Nyquist frequency of the 128² maps \(k_{\rm Nyq} = 128\pi/L \approx 16.1\) h/Mpc). An MLP (two hidden layers of 128) is trained on \(\log P(k)\) with the <i>same</i> Gaussian NLL, so the two models are directly comparable. Because \(\delta\) discards the mean density, and the mean density of a total-matter map scales with \(\Omega_m\), I also test "P(k) + mean density" with \(\log_{10}\bar\Sigma\) appended.</p>
-
-        <h3>Fisher forecast for P(k)</h3>
-        <p>To check that the P(k) baseline extracts all of P(k)'s information, I computed the Fisher bound at the CV fiducial \(\theta_0 = (0.3, 0.8)\):</p>
-        \[ F_{ij} = \frac{\partial \boldsymbol\mu^{\mathsf T}}{\partial\theta_i}\, h\,C^{-1}\, \frac{\partial \boldsymbol\mu}{\partial\theta_j}, \qquad h = \frac{n-p-2}{n-1}\ \text{(Hartlap)}, \]
-        <p>with \(C\) the covariance of the features over the 405 CV maps (cosmic variance at fixed cosmology) and \(\partial\boldsymbol\mu/\partial\theta\) from a quadratic polynomial fit of each feature over the LH training maps, centred on \(\theta_0\). Because the P(k)-only Fisher errors are comparable to the prior width, the relevant number is the expected RMSE including the uniform prior (approximated as Gaussian with \(\sigma_{\rm prior} = \Delta\theta/\sqrt{12}\)):</p>
-        \[ \text{RMSE}_{\rm exp} = \sqrt{\operatorname{diag}\,(F + P^{-1})^{-1}}, \qquad P = \operatorname{diag}(\sigma_{\rm prior}^2). \]
-        <p>For reference, guessing the prior centre gives RMSE \(\approx 0.4/\sqrt{12} \approx 0.115\) for both parameters (the "no information" line in the plots).</p>
+        <p>For each map I compute the overdensity \(\delta = \Sigma/\bar\Sigma - 1\) and its 2D power spectrum</p>
+        \[ P(k) = \frac{L^2}{N^4}\,\big\langle |\tilde\delta(\mathbf{k})|^2 \big\rangle_{|\mathbf{k}|\in\text{bin}}, \]
+        <p>in 25 log-spaced bins, and train an MLP on \(\log P(k)\) with the same Gaussian NLL. Because \(\delta\) discards the mean density, which scales with \(\Omega_m\), I also test "P(k) + mean density". A Fisher forecast at \((0.3, 0.8)\), including the prior, gives the best RMSE any P(k)-based method could reach.</p>
 
         <h3>Scale cuts</h3>
-        <p>Two filters, each followed by retraining a fresh CNN:</p>
-        <ul>
-          <li><b>Log-density filter:</b> a sharp mask \(|\mathbf{k}| \le k_{\max}\) applied to the standardized log map.</li>
-          <li><b>Linear-density filter:</b> Gaussian smoothing of the raw density before the log, \(W(k) = e^{-k^2R^2/2}\) with \(R = 2/k_{\max}\). The kernel is positive, so the density stays positive. Modes keep 14% of their amplitude at \(k_{\max}\), about 1% at \(1.5\,k_{\max}\) and 0.03% at \(2\,k_{\max}\).</li>
-        </ul>
-        <p>The log is nonlinear, so filtering in log density can let small-scale structure (a dense halo) leak into large-scale log modes. The linear filter removes the information before the log, and the log cannot bring it back.</p>
+        <p>Maps are low-pass filtered at \(k_{\max} = 2, 4, 8\,h/\mathrm{Mpc}\) and a fresh CNN is retrained for each cutoff. Two filters: a sharp cut on the log density, and Gaussian smoothing of the <i>linear</i> density before the log. The second guards against the nonlinear log leaking small-scale structure into large-scale modes.</p>
 
         <h3>Neural posterior estimation</h3>
-        <p>Two stages trained on disjoint simulations. (1) A <i>compressor</i> CNN (same architecture) trained on 600 simulations maps each map to four numbers \(s = (\hat\theta, \log\hat\sigma)\), averaged over the 8 dihedral orientations. (2) A conditional normalizing flow \(q_\phi(\theta \mid s)\) (masked autoregressive flow from <code>sbi</code>, 5 transforms, 64 hidden units) is trained on other simulations by maximizing \(\sum_i \log q_\phi(\theta_i\mid s_i)\), with early stopping on held-out simulations (patience 50). The posterior is truncated to the box prior \(\Omega_m\in[0.1,0.5]\), \(\sigma_8\in[0.6,1.0]\). The flow does not assume the CNN's error bars are correct or Gaussian. It learns from (parameter, summary) pairs how wrong the CNN is and how the two errors correlate.</p>
-        <p><b>Calibration checks</b> (2000 posterior samples per test map):</p>
-        <ul>
-          <li><b>HPD coverage:</b> for each map, \(r = \Pr_{\theta\sim q}[\,q(\theta\mid s) > q(\theta_{\rm true}\mid s)\,]\); the expected coverage \(\mathrm{ECP}(\alpha) = \Pr[r \le \alpha]\) should equal \(\alpha\). For the CNN's independent Gaussians the same rank is \(1-e^{-\chi^2/2}\).</li>
-          <li><b>TARP</b> (Lemos et al. 2023): the same idea with distances to random reference points in the prior. It catches miscalibration HPD can miss.</li>
-          <li><b>SBC</b> rank histograms of each marginal: flat if calibrated; ∪-shaped if overconfident; tilted if biased.</li>
-        </ul>
-        <p>All coverage bands are 95% intervals from resampling whole test <i>simulations</i>, because the 15 maps of a simulation are not independent.</p>
+        <p>A compressor CNN trained on 600 simulations maps each map to summaries \(s = (\hat\theta, \log\hat\sigma)\). A conditional normalizing flow \(q_\phi(\theta \mid s)\) (<code>sbi</code>) is then trained on <i>other</i> simulations, so it learns how wrong the CNN actually is rather than trusting its error bars. Calibration is checked with the HPD expected coverage: for each map, \(r = \Pr_{\theta\sim q}[\,q(\theta\mid s) > q(\theta_{\rm true}\mid s)\,]\), and \(\mathrm{ECP}(\alpha) = \Pr[r \le \alpha]\) should equal \(\alpha\). I also run TARP (Lemos et al. 2023) and SBC rank histograms.</p>
 
         <h2 id="methods">Methods</h2>
         <dl class="setup">
-          <dt>Data</dt><dd>CAMELS IllustrisTNG, z = 0, total-matter maps (<code>Maps_Mtot</code>), 256×256 pixels over 25 Mpc/h. Latin hypercube (LH) set: 1000 simulations × 15 projections = 15,000 maps, in both an N-body version and a hydrodynamic version with matched initial conditions and parameters (I checked that the two parameter files are byte-identical). CV set: 27 N-body simulations × 15 maps at \(\Omega_m = 0.3\), \(\sigma_8 = 0.8\), differing only in initial conditions.</dd>
-          <dt>Parameters</dt><dd>6 per simulation: \(\Omega_m \in [0.1,0.5]\), \(\sigma_8\in[0.6,1.0]\), and four feedback amplitudes \(A_{\rm SN1}, A_{\rm AGN1}, A_{\rm SN2}, A_{\rm AGN2}\). Feedback only affects the hydro maps. I infer \(\Omega_m\) and \(\sigma_8\) only.</dd>
-          <dt>Split</dt><dd>By <i>simulation</i>, seed 42: 800 train / 100 validation / 100 test (12,000 / 1,500 / 1,500 maps). Assertions check that no simulation spans two sets. The same 100 test simulations are used everywhere.</dd>
-          <dt>Memory</dt><dd>The 3.9 GB map files are memory-mapped and read in chunks of 250; network inputs are stored as float16 at 128².</dd>
-          <dt>Uncertainty on metrics</dt><dd>Paired bootstrap over test simulations (1000 resamples, all 15 maps of a simulation kept together, the same resamples for every model). Training-seed variance is not included.</dd>
-          <dt>Hydro units</dt><dd>The hydro maps store mass per (Mpc/h)² rather than per pixel; I multiply by the pixel area \((25/256)^2\). After conversion the ratio of mean densities to the N-body twins is 1.0002 (median, range 0.9876–1.0160).</dd>
-          <dt>Compute</dt><dd>CPU only. Each CNN training takes about 20–30 min (10 epochs). The full script is about 4–4.5 h from scratch and 45–60 min with cached checkpoints.</dd>
-          <dt>Code</dt><dd><code>cosmo_CNN.py</code> (sections 1–11, run with <code>--sections</code>); <code>cosmo_CNN.ipynb</code> (exploratory version, superseded on 2 Dec); <code>plot_space.py</code> (corner maps). Logs: <code>run_log*.txt</code>.</dd>
+          <dt>Data</dt><dd>CAMELS IllustrisTNG, z = 0, total-matter maps, 256×256 pixels over 25 Mpc/h. Latin hypercube set: 1000 simulations × 15 projections, in matched N-body and hydrodynamic versions. CV set: 27 N-body simulations × 15 maps at \(\Omega_m = 0.3\), \(\sigma_8 = 0.8\).</dd>
+          <dt>Parameters</dt><dd>\(\Omega_m \in [0.1,0.5]\), \(\sigma_8\in[0.6,1.0]\), plus four feedback amplitudes that affect only the hydro maps. I infer \(\Omega_m\) and \(\sigma_8\).</dd>
+          <dt>Split</dt><dd>By simulation: 800 train / 100 validation / 100 test. The same 100 test simulations are used everywhere.</dd>
+          <dt>Error bars</dt><dd>Paired bootstrap over test simulations (1000 resamples). Training-seed variance is not included.</dd>
+          <dt>Code</dt><dd><code>cosmo_CNN.py</code> (CPU only; about 20–30 min per CNN training).</dd>
         </dl>
 
         <h2 id="results">Results</h2>
         <div class="steps">
 
           <!-- ============================== 1 ============================== -->
-          <section class="step" id="step-data">
-            <h3>Look at the maps across parameter space</h3>
-            <p>Before training anything, I plotted the simulation nearest each corner of the \((\Omega_m,\sigma_8)\) box, along with its power spectrum and pixel-density PDF (<code>plot_space.py</code>).</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>I wanted to see what the network would have to work with: which differences are visible by eye, and which ones a two-point statistic would already capture.</p></div>
-            <figure class="fig">
-              <a href="img/cnn/corner_maps.png"><img src="img/cnn/corner_maps.png" alt="Four total-matter maps at the corners of Omega_m-sigma_8 space, colored by log density contrast" loading="lazy"></a>
-              <figcaption><b>Figure 1.</b> \(\log_{10}(\rho/\bar\rho)\) for the simulations closest to the four corners of parameter space (sims 118, 655, 505, 530). High \(\sigma_8\) gives sharper halos and emptier voids. Low \(\Omega_m\), low \(\sigma_8\) (bottom left) is visibly smoother. The raw mean pixel value grows with \(\Omega_m\) (1.28e9 and 2.50e9 at \(\Omega_m\approx0.1\) vs 3.75e9 and 6.08e9 at \(\Omega_m\approx0.5\)), which foreshadows the mean-density shortcut discussed below.</figcaption>
-            </figure>
-            <figure class="fig wide">
-              <a href="img/cnn/corner_statistics.png"><img src="img/cnn/corner_statistics.png" alt="Power spectra and pixel PDFs of the four corner simulations" loading="lazy"></a>
-              <figcaption><b>Figure 2.</b> Left: 2D P(k) (mean of 15 projections) for the same four simulations. The low-\(\Omega_m\)/low-\(\sigma_8\) case is an order of magnitude below the others, while low-\(\Omega_m\)/high-\(\sigma_8\) and high-\(\Omega_m\)/low-\(\sigma_8\) nearly coincide, a degeneracy in P(k) amplitude. Right: the one-point PDF of \(\log_{10}(\rho/\bar\rho)\) differs clearly in its low-density (void) tail, which P(k) does not see directly.</figcaption>
-            </figure>
-            <div class="callout result"><span class="title">Result</span><p>P(k) alone partially confuses \(\Omega_m\) and \(\sigma_8\) (the blue and red curves in Fig. 2), but the maps differ visibly in void depth and halo compactness. That suggested a map-level model could separate the two.</p></div>
-          </section>
-
-          <!-- ============================== 2 ============================== -->
-          <section class="step" id="step-cnn">
-            <h3>Baseline CNN on full-resolution N-body maps</h3>
-            <p>I trained the CNN described above for 10 epochs on the 12,000 training maps, then evaluated it on the 1,500 test maps (100 simulations) and on the 405 CV maps.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Splitting by simulation prevents the network from memorizing a universe from one projection and recognizing it in another. Circular padding respects the periodic box. The Gaussian-NLL head yields an uncertainty I could later test for calibration. The CV set isolates two things: bias at a known cosmology, and scatter from cosmic variance alone.</p></div>
-            <div class="fig-row">
-              <figure class="fig">
-                <a href="img/cnn/training_curve.png"><img src="img/cnn/training_curve.png" alt="Training and validation NLL vs epoch for the main CNN" loading="lazy"></a>
-                <figcaption><b>Figure 3.</b> Training (solid) and validation (dashed) Gaussian NLL. The validation loss sits below training because dropout and augmentation are active only in training. The best epoch is 9 (val −2.051); the curve is flattening but has not plateaued.</figcaption>
-              </figure>
-              <figure class="fig">
-                <a href="img/cnn/pred_vs_true.png"><img src="img/cnn/pred_vs_true.png" alt="Predicted vs true Omega_m and sigma_8 for 100 test simulations" loading="lazy"></a>
-                <figcaption><b>Figure 4.</b> Predicted vs. true values, one point per test simulation (mean of its 15 maps), with the mean predicted 1σ. Points follow the diagonal tightly; at the upper edge of each prior the predictions bend toward the centre (prior shrinkage).</figcaption>
-              </figure>
-            </div>
-            <div class="table-wrap"><table>
-              <thead><tr><th>Test set (1500 maps)</th><th class="num">RMSE</th><th class="num">Mean rel. error</th><th class="num">\(R^2\)</th><th class="num">Truth within 1σ</th><th class="num">RMSE, 15-map average</th></tr></thead>
-              <tbody>
-                <tr><td>\(\Omega_m\)</td><td class="num">0.0296</td><td class="num">7.8%</td><td class="num">0.935</td><td class="num">88%</td><td class="num">0.0188</td></tr>
-                <tr><td>\(\sigma_8\)</td><td class="num">0.0302</td><td class="num">2.8%</td><td class="num">0.936</td><td class="num">88%</td><td class="num">0.0189</td></tr>
-              </tbody>
-            </table></div>
-            <div class="table-wrap"><table>
-              <thead><tr><th>CV set (27 sims at 0.3, 0.8)</th><th class="num">Mean prediction</th><th class="num">Scatter between maps</th><th class="num">Mean predicted σ</th></tr></thead>
-              <tbody>
-                <tr><td>\(\Omega_m\) (truth 0.300)</td><td class="num">0.3160</td><td class="num">0.0305</td><td class="num">0.0433</td></tr>
-                <tr><td>\(\sigma_8\) (truth 0.800)</td><td class="num">0.8006</td><td class="num">0.0300</td><td class="num">0.0436</td></tr>
-              </tbody>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>One 25 Mpc/h map constrains both parameters to about 0.03 (\(R^2 \approx 0.94\)). Averaging the 15 projections of a simulation only improves the RMSE to about 0.019, not by \(\sqrt{15}\), because projections of one box share most of their structure. The error bars are too conservative: 88% of truths fall within 1σ (68% expected), and on the CV set the predicted σ (0.043) exceeds the actual scatter (0.030). There is a small \(\Omega_m\) bias of +0.016 at the fiducial.</p></div>
-            <div class="callout fix"><span class="title">Troubleshooting</span><p>Training at 256² with width 16 was too slow on a CPU. I downsampled to 128² (about 4× faster) and halved the width to 8, at roughly 20–30 min per 10-epoch run.</p></div>
-          </section>
-
-          <!-- ============================== 3 ============================== -->
           <section class="step" id="step-pk">
-            <h3>Power-spectrum baseline</h3>
-            <p>I trained the P(k) MLP on the same split with the same loss, with and without the mean density.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>P(k) is the standard summary and captures everything in a Gaussian field. The late-time matter field is strongly non-Gaussian, so the CNN's margin over P(k) measures information in halos, filaments and voids. I added the mean density after finding that \(\log_{10}\bar\Sigma\) correlates with \(\Omega_m\) at r = 0.7459. The CNN sees the mean density, but P(k) of \(\delta\) throws it away, so a fair comparison needs both versions.</p></div>
+            <h3>The CNN beats anything the power spectrum can do</h3>
+            <p>The baseline CNN was trained on the 12,000 training maps and compared with P(k) MLPs trained on the same split with the same loss. To rule out a weak baseline, I fit the P(k) features with several other regressors and computed the Fisher limit.</p>
             <figure class="fig">
-              <a href="img/cnn/power_spectrum.png"><img src="img/cnn/power_spectrum.png" alt="Mean 2D power spectrum for low and high sigma_8 maps" loading="lazy"></a>
-              <figcaption><b>Figure 5.</b> Sanity check: mean P(k) of all maps with \(\sigma_8 &lt; 0.7\) vs \(\sigma_8 &gt; 0.9\). The high-\(\sigma_8\) spectrum is higher by roughly a factor of 2 at every k, as expected. 25 bins from 0.27 to 14.8 h/Mpc.</figcaption>
+              <a href="img/cnn/pred_vs_true.png"><img src="img/cnn/pred_vs_true.png" alt="Predicted vs true Omega_m and sigma_8 for 100 test simulations" loading="lazy"></a>
+              <figcaption><b>Figure 1.</b> CNN predicted vs. true values, one point per test simulation (mean of its 15 maps), with the mean predicted 1σ. At the upper edge of each prior the predictions bend toward the centre (prior shrinkage).</figcaption>
             </figure>
             <div class="table-wrap"><table>
-              <thead><tr><th>Test set, all scales</th><th class="num">RMSE \(\Omega_m\)</th><th class="num">RMSE \(\sigma_8\)</th><th class="num">1σ cover \(\Omega_m\)</th><th class="num">1σ cover \(\sigma_8\)</th></tr></thead>
-              <tbody>
-                <tr><td>CNN</td><td class="num">0.0296</td><td class="num">0.0302</td><td class="num">88%</td><td class="num">88%</td></tr>
-                <tr><td>P(k) only</td><td class="num">0.1033</td><td class="num">0.0918</td><td class="num">61%</td><td class="num">63%</td></tr>
-                <tr><td>P(k) + mean density</td><td class="num">0.0616</td><td class="num">0.0853</td><td class="num">65%</td><td class="num">65%</td></tr>
-              </tbody>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>P(k) alone barely beats guessing for \(\Omega_m\) (0.103 vs 0.115). Adding the mean density cuts the \(\Omega_m\) error almost in half, so on these maps most of P(k)'s \(\Omega_m\) "information" comes from the mean density. The CNN is still 2.1× better in \(\Omega_m\) and 2.8× better in \(\sigma_8\).</p></div>
-          </section>
-
-          <!-- ============================== 4 ============================== -->
-          <section class="step" id="step-fisher">
-            <h3>Is the P(k) baseline as good as P(k) can be?</h3>
-            <p>A weak baseline would inflate the CNN's advantage, so I checked the P(k) baseline in two ways. First, I fit the same features with other regressors: the MLP trained 500 epochs instead of 150, linear ridge, and quadratic ridge (all pairwise products), with regularization chosen on validation. Second, I computed the Fisher limit described above.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>If several different regressors converge on the same RMSE, that is indirect evidence. The Fisher forecast gives a direct, model-independent target. I used three variants (CV covariance, covariance from LH training maps within ±0.05 of the fiducial, cubic derivative fit) to check that the bound does not hinge on how C or ∂μ/∂θ were estimated.</p></div>
-            <div class="table-wrap"><table>
-              <thead><tr><th>Features</th><th class="num">k<sub>max</sub></th><th class="num">MLP 150 ep</th><th class="num">MLP 500 ep</th><th class="num">Linear ridge</th><th class="num">Quadratic ridge</th></tr></thead>
-              <tbody>
-                <tr><td>P(k) only</td><td class="num">1</td><td class="num">0.1086 / 0.1088</td><td class="num">–</td><td class="num">0.1092 / 0.1094</td><td class="num">0.1079 / 0.1089</td></tr>
-                <tr><td>P(k) only</td><td class="num">4</td><td class="num">0.1063 / 0.1059</td><td class="num">–</td><td class="num">0.1078 / 0.1079</td><td class="num">0.1046 / 0.1060</td></tr>
-                <tr><td>P(k) only</td><td class="num">16.1</td><td class="num">0.1033 / 0.0918</td><td class="num">0.1033 / 0.0918</td><td class="num">0.1058 / 0.0957</td><td class="num">0.1019 / 0.0932</td></tr>
-                <tr><td>P(k) + mean</td><td class="num">1</td><td class="num">0.0722 / 0.1031</td><td class="num">–</td><td class="num">0.0757 / 0.1057</td><td class="num">0.0742 / 0.1039</td></tr>
-                <tr><td>P(k) + mean</td><td class="num">4</td><td class="num">0.0718 / 0.0985</td><td class="num">–</td><td class="num">0.0756 / 0.1030</td><td class="num">0.0733 / 0.0987</td></tr>
-                <tr><td>P(k) + mean</td><td class="num">16.1</td><td class="num">0.0616 / 0.0853</td><td class="num">0.0616 / 0.0853</td><td class="num">0.0658 / 0.0932</td><td class="num">0.0629 / 0.0867</td></tr>
-              </tbody>
-              <caption>Test RMSE \(\Omega_m\) / \(\sigma_8\). The 2 and 8 h/Mpc rows (in <code>run_log.txt</code>) follow the same pattern. The 500-epoch MLP was only run at all scales and reproduced the 150-epoch result exactly, presumably because the best-validation weights (which are what is kept) were already reached before epoch 150.</caption>
-            </table></div>
-            <div class="table-wrap"><table>
-              <thead><tr><th>All scales, at (0.3, 0.8)</th><th class="num">P(k) only: \(\Omega_m\)</th><th class="num">\(\sigma_8\)</th><th class="num">P(k)+mean: \(\Omega_m\)</th><th class="num">\(\sigma_8\)</th></tr></thead>
-              <tbody>
-                <tr><td>Fisher σ (CV covariance)</td><td class="num">0.5886</td><td class="num">0.4125</td><td class="num">0.0868</td><td class="num">0.1426</td></tr>
-                <tr><td>Fisher σ (LH-near-fiducial covariance)</td><td class="num">0.6147</td><td class="num">0.4195</td><td class="num">0.0848</td><td class="num">0.1347</td></tr>
-                <tr><td>Fisher σ (cubic derivatives)</td><td class="num">0.5015</td><td class="num">0.2674</td><td class="num">0.0968</td><td class="num">0.1419</td></tr>
-                <tr><td><b>Expected RMSE with prior</b></td><td class="num"><b>0.1046</b></td><td class="num"><b>0.0930</b></td><td class="num"><b>0.0683</b></td><td class="num"><b>0.0892</b></td></tr>
-                <tr><td>MLP, LH test RMSE</td><td class="num">0.1033</td><td class="num">0.0918</td><td class="num">0.0616</td><td class="num">0.0853</td></tr>
-                <tr><td>Optimal-estimator scatter at fiducial</td><td class="num">0.0359</td><td class="num">0.0487</td><td class="num">0.0545</td><td class="num">0.0561</td></tr>
-                <tr><td>MLP, CV scatter</td><td class="num">0.0340</td><td class="num">0.0527</td><td class="num">0.0566</td><td class="num">0.0623</td></tr>
-                <tr><td>MLP, CV bias</td><td class="num">+0.0062</td><td class="num">+0.0134</td><td class="num">+0.0150</td><td class="num">+0.0049</td></tr>
-              </tbody>
-            </table></div>
-            <figure class="fig">
-              <a href="img/cnn/scale_comparison_fisher.png"><img src="img/cnn/scale_comparison_fisher.png" alt="P(k) regressors vs Fisher limit as a function of k_max" loading="lazy"></a>
-              <figcaption><b>Figure 6.</b> Test RMSE of the P(k) MLPs (markers) against the Fisher expected RMSE including the prior (solid lines), vs \(k_{\max}\). For P(k) only (grey), the regressor sits on the limit at every cutoff. For P(k) + mean density (orange), the regressor is slightly <i>below</i> the approximate limit.</figcaption>
-            </figure>
-            <div class="callout result"><span class="title">Result</span><p>All four regressors agree to within a few thousandths, and they match the Fisher expectation (P(k) only: 0.1033 vs 0.1046, 0.0918 vs 0.0930). The P(k) baseline is saturated, so the CNN's margin is real information, not a training artifact. The single-map Fisher σ for P(k) alone (0.59, 0.41) is larger than the prior width, meaning P(k) from one 25 Mpc/h map is nearly uninformative on its own.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>The Fisher bound is approximate: Gaussian \(\log P\) with a fixed covariance, evaluated at one point, with correlated CV maps. That is a plausible reason the P(k)+mean regressors land 0.004–0.007 below the \"limit\". The conclusion that the CNN beats anything P(k) can do does not depend on these details.</p></div>
-          </section>
-
-          <!-- ============================== 5 ============================== -->
-          <section class="step" id="step-logcut">
-            <h3>Scale cuts with a log-density filter</h3>
-            <p>I low-pass filtered the standardized log maps at \(k_{\max} = 2, 4, 8\) h/Mpc (scales above 3.1, 1.6, 0.8 Mpc/h) and retrained a fresh CNN for each cutoff.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Feeding filtered maps to the full-resolution network would measure distribution shift, not information content, so each cutoff gets its own retrained network. P(k) restricted to bins entirely below \(k_{\max}\) gives the matching Gaussian baseline. My expectation was that the CNN and P(k) would converge at small \(k_{\max}\), where the field is closer to Gaussian.</p></div>
-            <figure class="fig wide">
-              <a href="img/cnn/scales.png"><img src="img/cnn/scales.png" alt="One test map at all scales and low-pass filtered at k_max = 8, 4, 2, 1" loading="lazy"></a>
-              <figcaption><b>Figure 7.</b> One test map (log density) with progressively more small-scale structure removed by the sharp log-density filter. At \(k_{\max}=8\) individual halos are blurred but filaments survive; at 2 only the void/filament pattern on several-Mpc scales remains. A k = 1 CNN was not trained (runtime); the panel is for illustration only.</figcaption>
-            </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>k<sub>max</sub> [h/Mpc]</th><th class="num">CNN (log filter) \(\Omega_m\)</th><th class="num">\(\sigma_8\)</th><th class="num">P(k)+mean \(\Omega_m\)</th><th class="num">\(\sigma_8\)</th><th class="num">P(k) only \(\Omega_m\)</th><th class="num">\(\sigma_8\)</th></tr></thead>
-              <tbody>
-                <tr><td>2</td><td class="num">0.0582</td><td class="num">0.0691</td><td class="num">0.0724</td><td class="num">0.1002</td><td class="num">0.1055</td><td class="num">0.1069</td></tr>
-                <tr><td>4</td><td class="num">0.0471</td><td class="num">0.0551</td><td class="num">0.0718</td><td class="num">0.0985</td><td class="num">0.1063</td><td class="num">0.1059</td></tr>
-                <tr><td>8</td><td class="num">0.0398</td><td class="num">0.0394</td><td class="num">0.0693</td><td class="num">0.0928</td><td class="num">0.1047</td><td class="num">0.0992</td></tr>
-                <tr><td>16.1 (all)</td><td class="num">0.0296</td><td class="num">0.0302</td><td class="num">0.0616</td><td class="num">0.0853</td><td class="num">0.1033</td><td class="num">0.0918</td></tr>
-              </tbody>
-              <caption>Test RMSE. Bootstrap errors are 0.0012–0.0020 for the CNNs and 0.0017–0.0043 for P(k) (Step 7).</caption>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>The opposite of my expectation: the gap does <i>not</i> close at large scales. At \(k_{\max}=2\) the CNN's \(\sigma_8\) error (0.069) is still well below that of P(k)+mean at the same cut (0.100), and even below P(k)+mean using all scales (0.085). The CNN keeps improving steadily as small scales are added, while P(k) gains little.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>The filter acts on log density, while P(k) is computed from linear overdensity. Because the log is nonlinear, a sharp cut in log space can still encode small-scale structure in its large-scale modes. That concern motivated the next step.</p></div>
-          </section>
-
-          <!-- ============================== 6 ============================== -->
-          <section class="step" id="step-lincut">
-            <h3>Scale cuts with a linear-density filter</h3>
-            <p>I repeated the cutoff test with Gaussian smoothing of the <i>linear</i> density (\(R = 2/k_{\max}\)) before taking the log, retraining a CNN for each cutoff with its own standardization statistics.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>If the log filter was leaking small-scale information, the linear-filter CNN should be clearly worse at the same \(k_{\max}\). If the linear-filter CNN still beats P(k), the large scales themselves carry non-Gaussian information.</p></div>
-            <figure class="fig">
-              <a href="img/cnn/filter_comparison.png"><img src="img/cnn/filter_comparison.png" alt="Same map unfiltered, log-filtered and linear-filtered at k_max=2" loading="lazy"></a>
-              <figcaption><b>Figure 8.</b> The same test map unfiltered, with the log-density filter, and with the linear-density Gaussian filter, both at \(k_{\max}=2\). The linear filter produces broader, smoother bright regions: dense halos are spread out <i>before</i> the log compresses them. The log filter leaves sharper void edges.</figcaption>
-            </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>k<sub>max</sub></th><th class="num">Linear filter \(\Omega_m\)</th><th class="num">\(\sigma_8\)</th><th class="num">Log filter \(\Omega_m\)</th><th class="num">\(\sigma_8\)</th><th class="num">Δ\(\Omega_m\) (lin − log)</th><th class="num">Δ\(\sigma_8\) (lin − log)</th></tr></thead>
-              <tbody>
-                <tr><td>2</td><td class="num">0.0617</td><td class="num">0.0626</td><td class="num">0.0582</td><td class="num">0.0691</td><td class="num">+0.0036 ± 0.0011 (3.2σ)</td><td class="num">−0.0065 ± 0.0013 (5.0σ)</td></tr>
-                <tr><td>4</td><td class="num">0.0507</td><td class="num">0.0479</td><td class="num">0.0471</td><td class="num">0.0551</td><td class="num">+0.0036 ± 0.0008 (4.5σ)</td><td class="num">−0.0072 ± 0.0012 (6.2σ)</td></tr>
-                <tr><td>8</td><td class="num">0.0436</td><td class="num">0.0345</td><td class="num">0.0398</td><td class="num">0.0394</td><td class="num">+0.0038 ± 0.0007 (5.3σ)</td><td class="num">−0.0049 ± 0.0006 (8.7σ)</td></tr>
-              </tbody>
-              <caption>Test RMSE; differences with paired-bootstrap standard deviation. 0.0000% of pixels needed clipping with the final filter.</caption>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>The answer is mixed, and the effect is small. The linear filter is slightly worse for \(\Omega_m\) (by about 0.004 at every cutoff) but clearly <i>better</i> for \(\sigma_8\) (by 0.005–0.007). These differences are significant against test-set noise but small compared with the CNN–P(k) gap. So the log filter was not secretly feeding the network a large amount of small-scale information, and the conclusion from Step 5 stands: even with \(k \lesssim 2\) h/Mpc of linear density, the CNN (0.062 / 0.063) matches P(k)+mean using all scales for \(\Omega_m\) (0.062) and beats it decisively for \(\sigma_8\) (0.085).</p></div>
-            <div class="callout fix"><span class="title">Troubleshooting</span><p>My first linear filter added a sharp cut at \(k_{\max}\) to Gaussian smoothing. The cut caused ringing that drove 15–18% of pixels negative in voids; clipping them destroyed void information and made every error worse than the log filter. I dropped the sharp cut and widened the kernel to \(R = 2/k_{\max}\), which needs no clipping, and retrained.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>The Gaussian filter is soft, so \(k_{\max}\) is not exactly the same cut for the two filters. I don't yet have an explanation for why the two filters trade off between \(\Omega_m\) and \(\sigma_8\).</p></div>
-          </section>
-
-          <!-- ============================== 7 ============================== -->
-          <section class="step" id="step-boot">
-            <h3>Bootstrap error bars and the combined scale plot</h3>
-            <p>I resampled the 100 test simulations with replacement 1000 times (keeping each simulation's 15 maps together) and recomputed every model's RMSE on the same resamples.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Every RMSE comes from one particular set of 100 universes. Paired resampling makes differences between models (such as linear vs. log filter) far more precise than the individual error bars suggest, because a hard test set is hard for every model.</p></div>
-            <figure class="fig wide">
-              <a href="img/cnn/scale_comparison.png"><img src="img/cnn/scale_comparison.png" alt="Test RMSE vs k_max for CNNs, P(k) models and Fisher limits with bootstrap error bars" loading="lazy"></a>
-              <figcaption><b>Figure 9.</b> The main result of the N-body part. Test RMSE vs \(k_{\max}\) for the log-filter CNN (blue), the linear-filter CNN (green), P(k)+mean (orange, dashed), P(k) only (grey, dotted), and the Fisher expected RMSE for both P(k) feature sets (solid lines), with bootstrap 1σ error bars. The grey horizontal line is the no-information RMSE (≈0.115). Both CNN curves lie far below both P(k) curves and their Fisher limits at every cutoff.</figcaption>
-            </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>Model, all scales</th><th class="num">RMSE \(\Omega_m\)</th><th class="num">RMSE \(\sigma_8\)</th></tr></thead>
+              <thead><tr><th>Test set, all scales</th><th class="num">RMSE \(\Omega_m\)</th><th class="num">RMSE \(\sigma_8\)</th></tr></thead>
               <tbody>
                 <tr><td>CNN</td><td class="num">0.0296 ± 0.0012</td><td class="num">0.0302 ± 0.0012</td></tr>
                 <tr><td>P(k) + mean density</td><td class="num">0.0616 ± 0.0017</td><td class="num">0.0853 ± 0.0027</td></tr>
                 <tr><td>P(k) only</td><td class="num">0.1033 ± 0.0039</td><td class="num">0.0918 ± 0.0036</td></tr>
+                <tr><td>Fisher expected RMSE, P(k) only</td><td class="num">0.1046</td><td class="num">0.0930</td></tr>
               </tbody>
+              <caption>Guessing the prior centre gives RMSE ≈ 0.115.</caption>
             </table></div>
-            <div class="callout result"><span class="title">Result</span><p>Test-set noise is about 4% of each RMSE, far smaller than every gap that matters here.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>The error bars do not include training randomness (a different seed would shift each CNN's RMSE), and the Fisher curves have none because they are analytic.</p></div>
+            <div class="callout result"><span class="title">Result</span><p>One map constrains both parameters to about 0.03 (\(R^2 \approx 0.94\)), 2.1× better than P(k)+mean in \(\Omega_m\) and 2.8× better in \(\sigma_8\). P(k) alone barely beats guessing for \(\Omega_m\); most of its \(\Omega_m\) information comes from the mean density. Linear ridge, quadratic ridge and longer MLP training all agree to within a few thousandths and match the Fisher expectation, so the P(k) baseline is saturated and the CNN's margin is real. The CNN's own error bars are too conservative: 88% of truths fall within 1σ.</p></div>
           </section>
 
-          <!-- ============================== 8 ============================== -->
-          <section class="step" id="step-hydro">
-            <h3>Baryons: N-body-trained models on hydrodynamic maps</h3>
-            <p>Every N-body-trained model (all CNNs and P(k) MLPs at every cutoff) was applied without retraining to the hydrodynamic total-matter maps of the same 100 test universes. For each model I measured the <i>shift</i></p>
-            \[ \Delta\theta = \Big\langle \hat\theta(\text{hydro map}) - \hat\theta(\text{N-body map}) \Big\rangle_{\text{100 universes}}, \]
-            <p>with a standard error over universes. Each universe's 15 maps are averaged first.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Real surveys see matter that has been rearranged by gas cooling, star formation and AGN/supernova feedback, mostly on small scales. Comparing the same model on the same universe with and without baryons cancels the model's own errors and isolates the baryonic effect. I expected models that use small scales to be the most affected.</p></div>
+          <!-- ============================== 2 ============================== -->
+          <section class="step" id="step-scales">
+            <h3>The extra information lives on large and intermediate scales too</h3>
+            <p>I retrained the CNN at \(k_{\max} = 2, 4, 8\) h/Mpc with both filters and compared against P(k) restricted to the same scales. I expected the CNN and P(k) to converge at small \(k_{\max}\), where the field is closer to Gaussian.</p>
             <figure class="fig wide">
-              <a href="img/cnn/hydro_pred_vs_true.png"><img src="img/cnn/hydro_pred_vs_true.png" alt="N-body CNN predictions on N-body vs hydro maps of the same universes" loading="lazy"></a>
-              <figcaption><b>Figure 10.</b> Full-resolution N-body CNN on N-body maps (open grey) and on the hydro twins (filled blue), one point per test universe. On hydro maps \(\Omega_m\) is overestimated (most strongly at low \(\Omega_m\), where predictions saturate near 0.21), and \(\sigma_8\) is underestimated by up to about 0.2, so the predictions fall off the diagonal entirely.</figcaption>
+              <a href="img/cnn/scale_comparison.png"><img src="img/cnn/scale_comparison.png" alt="Test RMSE vs k_max for CNNs, P(k) models and Fisher limits with bootstrap error bars" loading="lazy"></a>
+              <figcaption><b>Figure 2.</b> Test RMSE vs \(k_{\max}\) for the log-filter CNN (blue), the linear-filter CNN (green), P(k)+mean (orange, dashed), P(k) only (grey, dotted), and the Fisher expected RMSE for both P(k) feature sets (solid lines), with bootstrap 1σ error bars. The grey horizontal line is the no-information RMSE (≈0.115).</figcaption>
             </figure>
+            <div class="table-wrap"><table>
+              <thead><tr><th>k<sub>max</sub> [h/Mpc]</th><th class="num">CNN (log) \(\Omega_m\) / \(\sigma_8\)</th><th class="num">CNN (linear) \(\Omega_m\) / \(\sigma_8\)</th><th class="num">P(k)+mean \(\Omega_m\) / \(\sigma_8\)</th></tr></thead>
+              <tbody>
+                <tr><td>2</td><td class="num">0.0582 / 0.0691</td><td class="num">0.0617 / 0.0626</td><td class="num">0.0724 / 0.1002</td></tr>
+                <tr><td>4</td><td class="num">0.0471 / 0.0551</td><td class="num">0.0507 / 0.0479</td><td class="num">0.0718 / 0.0985</td></tr>
+                <tr><td>8</td><td class="num">0.0398 / 0.0394</td><td class="num">0.0436 / 0.0345</td><td class="num">0.0693 / 0.0928</td></tr>
+                <tr><td>16.1 (all)</td><td class="num">0.0296 / 0.0302</td><td class="num">–</td><td class="num">0.0616 / 0.0853</td></tr>
+              </tbody>
+            </table></div>
+            <div class="callout result"><span class="title">Result</span><p>The gap does <i>not</i> close at large scales. Even with only \(k \lesssim 2\) h/Mpc of linear density, the CNN (0.062 / 0.063) matches P(k)+mean using all scales for \(\Omega_m\) (0.062) and beats it decisively for \(\sigma_8\) (0.085). The two filters differ only slightly: the linear filter is about 0.004 worse in \(\Omega_m\) and 0.005–0.007 better in \(\sigma_8\), small compared with the CNN–P(k) gap.</p></div>
+          </section>
+
+          <!-- ============================== 3 ============================== -->
+          <section class="step" id="step-hydro">
+            <h3>Baryons strongly bias the N-body CNN</h3>
+            <p>Every N-body-trained model was applied without retraining to the hydrodynamic maps of the same 100 test universes, and I measured the shift \(\Delta\theta = \langle \hat\theta(\text{hydro}) - \hat\theta(\text{N-body}) \rangle\). Comparing the same universe with and without baryons isolates the baryonic effect.</p>
             <div class="fig-row">
               <figure class="fig">
-                <a href="img/cnn/hydro_shift_vs_kmax.png"><img src="img/cnn/hydro_shift_vs_kmax.png" alt="Baryonic shift in predictions vs k_max for each model" loading="lazy"></a>
-                <figcaption><b>Figure 11.</b> Baryonic shift (hydro − N-body prediction) vs \(k_{\max}\). For \(\sigma_8\) (right) every model shifts more negative as smaller scales are included. For \(\Omega_m\) (left), the log-filter CNN shifts by about +0.013 even at \(k_{\max}=2\), while the linear-filter CNN stays near zero until all scales are used.</figcaption>
+                <a href="img/cnn/hydro_pred_vs_true.png"><img src="img/cnn/hydro_pred_vs_true.png" alt="N-body CNN predictions on N-body vs hydro maps of the same universes" loading="lazy"></a>
+                <figcaption><b>Figure 3.</b> Full-resolution N-body CNN on N-body maps (open grey) and on the hydro twins (filled blue). On hydro maps \(\Omega_m\) is overestimated and \(\sigma_8\) underestimated by up to about 0.2.</figcaption>
               </figure>
               <figure class="fig">
                 <a href="img/cnn/hydro_rmse_vs_kmax.png"><img src="img/cnn/hydro_rmse_vs_kmax.png" alt="Test RMSE on hydro maps (bold) vs N-body maps (faint) as a function of k_max" loading="lazy"></a>
-                <figcaption><b>Figure 12.</b> Test RMSE on hydro maps (bold) vs N-body maps (faint). For \(\sigma_8\) the hydro RMSE now <i>rises</i> with \(k_{\max}\): the full-resolution CNN (0.111) is no better than P(k), and the best \(\sigma_8\) on hydro maps comes from the log-filter CNN at \(k_{\max}=4\) (0.068).</figcaption>
+                <figcaption><b>Figure 4.</b> Test RMSE on hydro maps (bold) vs N-body maps (faint). For \(\sigma_8\) the hydro RMSE <i>rises</i> with \(k_{\max}\); the best \(\sigma_8\) on hydro maps comes from the log-filter CNN at \(k_{\max}=4\) (0.068).</figcaption>
               </figure>
             </div>
-            <div class="table-wrap"><table>
-              <thead><tr><th>Model</th><th class="num">k<sub>max</sub></th><th class="num">RMSE N-body \(\Omega_m\) / \(\sigma_8\)</th><th class="num">RMSE hydro \(\Omega_m\) / \(\sigma_8\)</th><th class="num">Shift \(\Omega_m\)</th><th class="num">Shift \(\sigma_8\)</th></tr></thead>
-              <tbody>
-                <tr><td>CNN (log)</td><td class="num">2</td><td class="num">0.0582 / 0.0691</td><td class="num">0.0636 / 0.0726</td><td class="num">+0.0129 ± 0.0011</td><td class="num">+0.0067 ± 0.0011</td></tr>
-                <tr><td>CNN (log)</td><td class="num">4</td><td class="num">0.0471 / 0.0551</td><td class="num">0.0520 / 0.0683</td><td class="num">+0.0124 ± 0.0010</td><td class="num">−0.0139 ± 0.0016</td></tr>
-                <tr><td>CNN (log)</td><td class="num">8</td><td class="num">0.0398 / 0.0394</td><td class="num">0.0484 / 0.0830</td><td class="num">+0.0131 ± 0.0017</td><td class="num">−0.0489 ± 0.0029</td></tr>
-                <tr><td>CNN (linear)</td><td class="num">2</td><td class="num">0.0617 / 0.0626</td><td class="num">0.0608 / 0.0750</td><td class="num">−0.0026 ± 0.0004</td><td class="num">−0.0177 ± 0.0013</td></tr>
-                <tr><td>CNN (linear)</td><td class="num">4</td><td class="num">0.0507 / 0.0479</td><td class="num">0.0515 / 0.0827</td><td class="num">+0.0005 ± 0.0009</td><td class="num">−0.0384 ± 0.0023</td></tr>
-                <tr><td>CNN (linear)</td><td class="num">8</td><td class="num">0.0436 / 0.0345</td><td class="num">0.0463 / 0.0824</td><td class="num">+0.0016 ± 0.0015</td><td class="num">−0.0545 ± 0.0032</td></tr>
-                <tr><td>CNN</td><td class="num">16.1</td><td class="num">0.0296 / 0.0302</td><td class="num">0.0590 / 0.1114</td><td class="num">+0.0355 ± 0.0023</td><td class="num">−0.0876 ± 0.0042</td></tr>
-                <tr><td>P(k) + mean</td><td class="num">2</td><td class="num">0.0724 / 0.1002</td><td class="num">0.0720 / 0.1020</td><td class="num">−0.0012 ± 0.0001</td><td class="num">−0.0069 ± 0.0006</td></tr>
-                <tr><td>P(k) + mean</td><td class="num">8</td><td class="num">0.0693 / 0.0928</td><td class="num">0.0718 / 0.1058</td><td class="num">−0.0009 ± 0.0010</td><td class="num">−0.0333 ± 0.0016</td></tr>
-                <tr><td>P(k) + mean</td><td class="num">16.1</td><td class="num">0.0616 / 0.0853</td><td class="num">0.0660 / 0.1093</td><td class="num">−0.0114 ± 0.0013</td><td class="num">−0.0536 ± 0.0029</td></tr>
-                <tr><td>P(k) only</td><td class="num">16.1</td><td class="num">0.1033 / 0.0918</td><td class="num">0.1017 / 0.1107</td><td class="num">−0.0143 ± 0.0016</td><td class="num">−0.0425 ± 0.0025</td></tr>
-              </tbody>
-              <caption>Selected rows; the full table (including \(k_{\max}=1\) and 4 for P(k)) is in <code>run_log.txt</code>, section 9. Shifts are ± standard error over 100 universes.</caption>
-            </table></div>
-            <figure class="fig wide">
-              <a href="img/cnn/hydro_shift_vs_feedback.png"><img src="img/cnn/hydro_shift_vs_feedback.png" alt="Per-universe baryonic shift vs each of the four feedback parameters" loading="lazy"></a>
-              <figcaption><b>Figure 13.</b> Per-universe shift of the full-resolution CNN vs each feedback parameter (log axis). Top: \(\Omega_m\) shift; bottom: \(\sigma_8\) shift. All correlations are small (|r| ≤ 0.13; with 100 universes, |r| ≈ 0.2 is about 2σ). The shifts are almost uniformly positive for \(\Omega_m\) and negative for \(\sigma_8\) regardless of feedback strength. (The x-tick labels of the A<sub>SN1</sub>/A<sub>AGN1</sub> panels overlap; a cosmetic plotting issue.)</figcaption>
-            </figure>
-            <div class="callout result"><span class="title">Result</span><p>Baryons are the dominant systematic. The full-resolution CNN's \(\sigma_8\) shift is −0.088 (21σ), about 3× its N-body RMSE, and on hydro maps it is no better than P(k). Removing small scales trades precision for robustness: with the log filter at \(k_{\max}=4\) the hydro \(\sigma_8\) RMSE is 0.068 vs 0.111. The linear filter almost eliminates the \(\Omega_m\) shift for \(k_{\max}\le 8\), but the log filter keeps a constant +0.013. This is direct evidence that the log filter carries some small-scale (baryon-sensitive) information into large-scale modes, which supports the concern from Step 5. Surprisingly, the shift barely depends on the feedback amplitudes. The model is reacting to something every TNG hydro run has in common, not to how strong the feedback is.</p></div>
-            <div class="callout fix"><span class="title">Troubleshooting</span><p>The hydro maps are stored per (Mpc/h)² rather than per pixel (about 104.86× larger). I converted them and checked that the mean densities match the N-body twins (median ratio 1.0002).</p></div>
+            <div class="callout result"><span class="title">Result</span><p>Baryons are the dominant systematic. The full-resolution CNN's \(\sigma_8\) shift is −0.088 (21σ), about 3× its N-body RMSE, and on hydro maps its \(\sigma_8\) RMSE (0.111) is no better than P(k). Removing small scales trades precision for robustness. The linear filter almost eliminates the \(\Omega_m\) shift for \(k_{\max}\le 8\), while the log filter keeps a constant +0.013, evidence that the log filter carries some small-scale information into large-scale modes. Surprisingly, the shift barely depends on the feedback amplitudes (|r| ≤ 0.13).</p></div>
           </section>
 
-          <!-- ============================== 9 ============================== -->
+          <!-- ============================== 4 ============================== -->
           <section class="step" id="step-hydrotrain">
-            <h3>Training on hydrodynamic maps</h3>
-            <p>I trained the same CNN (same split, seed, and settings) on the hydro maps of the 800 training universes, with its own log-density normalization (mean 9.088, std 0.492 vs 9.066, 0.497 for N-body). I then ran both CNNs on both kinds of test map, each with the preprocessing it was trained with. I also retrained the P(k) models on hydro maps.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>If a network trained across the full range of feedback strengths learns to marginalize over baryons, it should be both accurate and unbiased on hydro maps. The cross-terms (hydro-trained on N-body) show whether it learned something specific to hydro maps.</p></div>
-            <div class="fig-row">
-              <figure class="fig">
-                <a href="img/cnn/training_curve_hydro.png"><img src="img/cnn/training_curve_hydro.png" alt="Training curve of the hydro-trained CNN" loading="lazy"></a>
-                <figcaption><b>Figure 14.</b> Hydro CNN training curve. The validation NLL is unstable in the first three epochs (+0.90, +1.23, +0.06) before settling, then improves to −1.965 at epoch 10 (still decreasing).</figcaption>
-              </figure>
-              <figure class="fig">
-                <a href="img/cnn/pred_vs_true_hydro_trained.png"><img src="img/cnn/pred_vs_true_hydro_trained.png" alt="Hydro-trained CNN predictions on hydro test maps" loading="lazy"></a>
-                <figcaption><b>Figure 15.</b> Hydro-trained CNN on hydro test maps, one point per universe with mean predicted 1σ. Comparable to Fig. 4, with slightly more shrinkage at high \(\Omega_m\).</figcaption>
-              </figure>
-            </div>
+            <h3>Training on hydro maps recovers the accuracy</h3>
+            <p>I trained the same CNN on the hydro maps of the 800 training universes and ran both CNNs on both kinds of test map.</p>
             <figure class="fig">
               <a href="img/cnn/train_test_matrix.png"><img src="img/cnn/train_test_matrix.png" alt="Bar chart of test RMSE for each training set and test set combination" loading="lazy"></a>
-              <figcaption><b>Figure 16.</b> Test RMSE for each (trained on, tested on) pair; grey bars are N-body test maps, blue bars hydro test maps. The dashed orange line is the best P(k) model trained and tested on hydro maps. Each CNN is accurate only on the kind of map it was trained on; the mismatched \(\sigma_8\) errors (0.111) reach the no-information level.</figcaption>
+              <figcaption><b>Figure 5.</b> Test RMSE for each (trained on, tested on) pair; grey bars are N-body test maps, blue bars hydro test maps. The dashed orange line is the best P(k) model trained and tested on hydro maps.</figcaption>
             </figure>
             <div class="table-wrap"><table>
-              <thead><tr><th>Trained on</th><th>Tested on</th><th class="num">RMSE \(\Omega_m\)</th><th class="num">RMSE \(\sigma_8\)</th><th class="num">Bias \(\Omega_m\)</th><th class="num">Bias \(\sigma_8\)</th><th class="num">1σ cover \(\Omega_m\) / \(\sigma_8\)</th></tr></thead>
+              <thead><tr><th>Trained on</th><th>Tested on</th><th class="num">RMSE \(\Omega_m\)</th><th class="num">RMSE \(\sigma_8\)</th><th class="num">1σ cover \(\Omega_m\) / \(\sigma_8\)</th></tr></thead>
               <tbody>
-                <tr><td>N-body</td><td>N-body</td><td class="num">0.0296</td><td class="num">0.0302</td><td class="num">+0.0044</td><td class="num">−0.0065</td><td class="num">88% / 88%</td></tr>
-                <tr><td>N-body</td><td>hydro</td><td class="num">0.0590</td><td class="num">0.1114</td><td class="num">+0.0399</td><td class="num">−0.0941</td><td class="num">51% / 18%</td></tr>
-                <tr><td>hydro</td><td>N-body</td><td class="num">0.0474</td><td class="num">0.1112</td><td class="num">+0.0279</td><td class="num">+0.0892</td><td class="num">61% / 28%</td></tr>
-                <tr><td>hydro</td><td>hydro</td><td class="num">0.0313</td><td class="num">0.0352</td><td class="num">−0.0099</td><td class="num">−0.0111</td><td class="num">86% / 84%</td></tr>
+                <tr><td>N-body</td><td>N-body</td><td class="num">0.0296</td><td class="num">0.0302</td><td class="num">88% / 88%</td></tr>
+                <tr><td>N-body</td><td>hydro</td><td class="num">0.0590</td><td class="num">0.1114</td><td class="num">51% / 18%</td></tr>
+                <tr><td>hydro</td><td>N-body</td><td class="num">0.0474</td><td class="num">0.1112</td><td class="num">61% / 28%</td></tr>
+                <tr><td>hydro</td><td>hydro</td><td class="num">0.0313</td><td class="num">0.0352</td><td class="num">86% / 84%</td></tr>
               </tbody>
-              <caption>Hydro-trained CNN on hydro maps: \(R^2\) = 0.928 / 0.913, mean relative error 7.5% / 3.3%, 15-map-average RMSE 0.0223 / 0.0248. Paired shift (hydro − N-body map): N-body-trained \(\Omega_m\) +0.0355 ± 0.0023, \(\sigma_8\) −0.0876 ± 0.0042; hydro-trained \(\Omega_m\) −0.0378 ± 0.0010, \(\sigma_8\) −0.1002 ± 0.0058.</caption>
             </table></div>
-            <div class="table-wrap"><table>
-              <thead><tr><th>P(k) models, all scales</th><th class="num">N-body: \(\Omega_m\) / \(\sigma_8\)</th><th class="num">Hydro: \(\Omega_m\) / \(\sigma_8\)</th></tr></thead>
-              <tbody>
-                <tr><td>P(k) only</td><td class="num">0.1033 / 0.0918</td><td class="num">0.0900 / 0.0988</td></tr>
-                <tr><td>P(k) + mean density</td><td class="num">0.0616 / 0.0853</td><td class="num">0.0590 / 0.0906</td></tr>
-              </tbody>
-              <caption>Trained and tested on the same kind of map. Per-cutoff values are in <code>run_log_section10.txt</code>.</caption>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>Training on hydro maps recovers nearly the full N-body accuracy (0.031 / 0.035 vs 0.030 / 0.030), so the cosmological information survives baryonic feedback when the model is trained with it. The loss for \(\sigma_8\) is modest (about 0.005). Each network fails on the other kind of map, symmetrically for \(\sigma_8\) (0.111 both ways). The hydro-trained network's errors are at most weakly related to feedback strength: the largest correlation is r = −0.21 (A<sub>SN2</sub> vs \(\Omega_m\) error), about 2σ, and all others satisfy |r| ≤ 0.14. P(k) loses less to baryons than the CNN in absolute terms, because it had less to lose.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>Both networks were trained and tested on IllustrisTNG only. Robustness to a <i>different</i> feedback model (e.g. SIMBA or Astrid in CAMELS) is untested and is the real question for applications.</p></div>
+            <div class="callout result"><span class="title">Result</span><p>Training on hydro maps recovers nearly the full N-body accuracy (0.031 / 0.035 vs 0.030 / 0.030), so the cosmological information survives baryonic feedback when the model is trained with it. Each network fails on the other kind of map, symmetrically for \(\sigma_8\) (0.111 both ways). The hydro-trained network's errors are at most weakly related to feedback strength (largest |r| = 0.21).</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>Both networks were trained and tested on IllustrisTNG only; robustness to a <i>different</i> feedback model (e.g. SIMBA or Astrid in CAMELS) is the real question for applications.</p></div>
           </section>
 
-          <!-- ============================== 10 ============================== -->
+          <!-- ============================== 5 ============================== -->
           <section class="step" id="step-npe">
-            <h3>Neural posterior estimation: compressor plus flow</h3>
-            <p>The 800 training simulations were split: 600 train a compressor CNN, and the remaining 200 provide (θ, summary) pairs for the flow (170 for training, 30 for early stopping). In the final run the flow also uses the 100 CNN-validation simulations (see Step 12). I trained the flow with 3 seeds and drew 2000 posterior samples for each of the 1500 test maps.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Step 2 showed the CNN's Gaussian error bars are miscalibrated (88% coverage at nominal 68%). They also cannot represent correlations between parameters, non-Gaussian shapes, or the hard prior edges. NPE learns \(p(\theta\mid s)\) directly. Training the flow on simulations the compressor never saw is essential: on its own training data the compressor's errors are too small, and a flow trained there would learn overconfident posteriors. I wrote my own flow training loop with early stopping on held-out <i>simulations</i>, because <code>sbi</code>'s built-in validation split picks random samples and would put maps of the same universe on both sides.</p></div>
-            <figure class="fig">
-              <a href="img/cnn/training_curve_npe_compressor.png"><img src="img/cnn/training_curve_npe_compressor.png" alt="Training curve of the NPE compressor CNN" loading="lazy"></a>
-              <figcaption><b>Figure 17.</b> Training curve of the 600-simulation compressor CNN. Validation NLL is noisy mid-training (rising at epochs 5–7) and reaches its best value, −2.014, at epoch 9.</figcaption>
-            </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>Test set (1500 maps), final run</th><th class="num">RMSE \(\Omega_m\)</th><th class="num">RMSE \(\sigma_8\)</th><th class="num">Truth in 68% interval \(\Omega_m\)</th><th class="num">\(\sigma_8\)</th></tr></thead>
-              <tbody>
-                <tr><td>Section-2 CNN (800 sims)</td><td class="num">0.0296</td><td class="num">0.0302</td><td class="num">(88% in ±1σ)</td><td class="num">(88%)</td></tr>
-                <tr><td>Compressor CNN (600 sims), mean ± σ</td><td class="num">0.0285</td><td class="num">0.0297</td><td class="num">92%</td><td class="num">89%</td></tr>
-                <tr><td>NPE posterior mean, 16–84% interval</td><td class="num">0.0277</td><td class="num">0.0275</td><td class="num">64%</td><td class="num">63%</td></tr>
-              </tbody>
-              <caption>Median posterior std: 0.0252 / 0.0251, vs the compressor's own σ of 0.0480 / 0.0463.</caption>
-            </table></div>
-            <div class="table-wrap"><table>
-              <thead><tr><th>Bin of true value</th><th class="num">Bias of posterior mean</th><th class="num">In 68%: NPE vs compressor</th></tr></thead>
-              <tbody>
-                <tr><td>\(\Omega_m\) 0.10–0.18</td><td class="num">+0.001</td><td class="num">72% vs 98%</td></tr>
-                <tr><td>\(\Omega_m\) 0.26–0.34</td><td class="num">+0.004</td><td class="num">63% vs 90%</td></tr>
-                <tr><td>\(\Omega_m\) 0.42–0.50</td><td class="num">−0.029</td><td class="num">46% vs 80%</td></tr>
-                <tr><td>\(\sigma_8\) 0.60–0.68</td><td class="num">+0.007</td><td class="num">67% vs 96%</td></tr>
-                <tr><td>\(\sigma_8\) 0.76–0.84</td><td class="num">+0.004</td><td class="num">70% vs 90%</td></tr>
-                <tr><td>\(\sigma_8\) 0.92–1.00</td><td class="num">−0.023</td><td class="num">52% vs 77%</td></tr>
-              </tbody>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>The posterior mean is the most accurate point estimate so far (0.0277 / 0.0275), even though the compressor saw 25% fewer simulations than the Section-2 CNN. The posteriors are about half as wide as the CNN's error bars and roughly calibrated in the interior. Calibration fails near the upper prior edges, where the posterior mean is biased low by about 0.02–0.03 and the 68% interval covers only about half the truths.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>The compressor slightly outperforms the 800-simulation CNN. A likely reason is that its summaries are averaged over the 8 orientations of each map, which the Section-2 evaluation does not do. I have not isolated this, so it remains a hypothesis.</p></div>
-          </section>
-
-          <!-- ============================== 11 ============================== -->
-          <section class="step" id="step-npecal">
-            <h3>Calibration of the posteriors</h3>
-            <p>I ran three coverage tests on the 100 held-out simulations, each with 95% bands from resampling simulations: HPD expected coverage, TARP, and per-parameter SBC rank histograms. As a reference I applied the same HPD test to the compressor CNN's Gaussian error bars.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>A posterior can have the right width on average while being biased, or be calibrated marginally but wrong jointly. HPD tests the joint 2D regions; TARP is sensitive to failures HPD can miss; SBC shows <i>which</i> parameter and in which direction.</p></div>
+            <h3>NPE gives calibrated, tighter posteriors</h3>
+            <p>Of the 800 training simulations, 600 train the compressor CNN and the rest (plus the 100 CNN-validation simulations, 270 in total) train the flow. I drew 2000 posterior samples for each of the 1500 test maps and ran the coverage tests, using the compressor CNN's Gaussian error bars as a reference.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>The CNN's Gaussian error bars are miscalibrated and cannot represent parameter correlations, non-Gaussian shapes or the prior edges. Training the flow on simulations the compressor never saw is essential: on its own training data the compressor's errors are too small.</p></div>
             <figure class="fig wide">
               <a href="img/cnn/npe_calibration.png"><img src="img/cnn/npe_calibration.png" alt="HPD coverage, TARP coverage and SBC rank histograms for the NPE posteriors" loading="lazy"></a>
-              <figcaption><b>Figure 18.</b> Left: HPD coverage vs credibility level. The NPE (blue) sits slightly below the diagonal (mildly overconfident); the CNN's Gaussian error bars (orange) lie far above it (much too wide). Middle: TARP coverage, also slightly below the diagonal. Right: SBC rank histograms (20 bins, grey band ±2σ for a uniform distribution). Both parameters show an excess in the top bin: the truth lies above nearly all posterior samples too often. This matches the low bias at the upper prior edges.</figcaption>
+              <figcaption><b>Figure 6.</b> Left: HPD coverage vs credibility level. The NPE (blue) sits slightly below the diagonal (mildly overconfident); the CNN's Gaussian error bars (orange) lie far above it (much too wide). Middle: TARP coverage. Right: SBC rank histograms; both parameters show an excess in the top bin, matching a low bias at the upper prior edges.</figcaption>
             </figure>
             <div class="table-wrap"><table>
               <thead><tr><th>Credibility level</th><th class="num">50%</th><th class="num">68%</th><th class="num">90%</th><th class="num">95%</th><th class="num">max |coverage − level|</th></tr></thead>
               <tbody>
                 <tr><td>NPE posterior (HPD)</td><td class="num">46%</td><td class="num">63%</td><td class="num">88%</td><td class="num">94%</td><td class="num">0.053</td></tr>
-                <tr><td>NPE posterior (TARP)</td><td class="num">46%</td><td class="num">63%</td><td class="num">85%</td><td class="num">92%</td><td class="num">0.062</td></tr>
                 <tr><td>CNN Gaussian error bars</td><td class="num">85%</td><td class="num">94%</td><td class="num">99%</td><td class="num">100%</td><td class="num">0.376</td></tr>
               </tbody>
-              <caption>SBC rank counts (10 bins, 150 expected each): \(\Omega_m\) [133, 121, 128, 140, 143, 142, 158, 141, 172, 222]; \(\sigma_8\) [151, 165, 152, 137, 134, 128, 140, 140, 159, 194].</caption>
             </table></div>
-            <div class="callout result"><span class="title">Result</span><p>NPE reduces the worst-case coverage error from 0.376 to about 0.05–0.06. The remaining miscalibration is mild overconfidence plus an upward-tilted SBC histogram, consistent with posteriors that underestimate parameters near the upper edges of the prior.</p></div>
+            <div class="callout result"><span class="title">Result</span><p>NPE reduces the worst-case coverage error from 0.376 to 0.053 (TARP: 0.062). The posterior mean is also the most accurate point estimate so far (RMSE 0.0277 / 0.0275), and the posteriors are about half as wide as the CNN's error bars. Calibration fails near the upper prior edges, where the posterior mean is biased low by about 0.02–0.03.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>The mean test log-probability is still rising at 270 flow-training simulations, and every available simulation is now used, so the flow has not converged in data.</p></div>
           </section>
 
-          <!-- ============================== 12 ============================== -->
-          <section class="step" id="step-npeconv">
-            <h3>Convergence: does the flow need more simulations? (170 vs 270)</h3>
-            <p>I retrained the flow on 25%, 50% and 100% of its training simulations with 3 seeds each and tracked the mean test log-probability \(\langle\log q(\theta_{\rm true}\mid s)\rangle\) and the coverage error. This section was run twice.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>If the test log-probability is still rising with more simulations, the posterior is limited by the flow's training data, not by the information in the summaries, and it can be improved cheaply.</p></div>
-            <figure class="fig wide">
-              <a href="img/cnn/npe_convergence.png"><img src="img/cnn/npe_convergence.png" alt="NPE test log-probability and calibration error vs number of training simulations" loading="lazy"></a>
-              <figcaption><b>Figure 19.</b> Final run (270 simulations). Left: mean test \(\log q\) still rises from 68 to 135 to 270 simulations, with the seed spread (dots) smaller than the gain. Right: max coverage error vs training size. It falls on average, but one seed at 270 (0.014) pulls the mean down; the other two are about 0.05.</figcaption>
-            </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>Run</th><th class="num">NPE sims</th><th class="num">Mean test log q (3 seeds)</th><th class="num">Coverage error (3 seeds)</th><th class="num">RMSE \(\Omega_m\) / \(\sigma_8\)</th><th class="num">HPD max error</th></tr></thead>
-              <tbody>
-                <tr><td rowspan="3">1st (<code>_170sims</code>)</td><td class="num">42</td><td class="num">4.348, 4.440, 4.366</td><td class="num">0.119, 0.079, 0.093</td><td class="num" rowspan="3">0.0275 / 0.0279</td><td class="num" rowspan="3">0.063</td></tr>
-                <tr><td class="num">85</td><td class="num">4.631, 4.626, 4.608</td><td class="num">0.037, 0.031, 0.021</td></tr>
-                <tr><td class="num">170</td><td class="num">4.708, 4.699, 4.686</td><td class="num">0.065, 0.041, 0.033</td></tr>
-                <tr><td rowspan="3">Final</td><td class="num">68</td><td class="num">4.557, 4.546, 4.592</td><td class="num">0.051, 0.057, 0.065</td><td class="num" rowspan="3">0.0277 / 0.0275</td><td class="num" rowspan="3">0.053</td></tr>
-                <tr><td class="num">135</td><td class="num">4.673, 4.691, 4.668</td><td class="num">0.049, 0.051, 0.066</td></tr>
-                <tr><td class="num">270</td><td class="num">4.727, 4.753, 4.734</td><td class="num">0.055, 0.053, 0.014</td></tr>
-              </tbody>
-            </table></div>
-            <div class="callout fix"><span class="title">Troubleshooting</span><p>The first run trained the flow on 170 simulations, and its convergence test showed \(\log q\) still climbing (≈4.62 → ≈4.70 from 85 to 170 simulations), so the flow was data-limited. I added the 100 CNN-validation simulations (which only selected the compressor's best epoch) for 270 in total. Mean test \(\log q\) improved to 4.74 and the HPD coverage error from 0.063 to 0.053.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>\(\log q\) is <i>still</i> rising at 270 simulations, and every simulation available for training is now used, so the flow has not converged in data. The coverage error shows no clear trend with training size, so the remaining miscalibration is probably not only a data-size issue.</p></div>
-          </section>
-
-          <!-- ============================== 13 ============================== -->
+          <!-- ============================== 6 ============================== -->
           <section class="step" id="step-degen">
-            <h3>The \(\Omega_m\)–\(\sigma_8\) degeneracy and a cosmic-variance test</h3>
-            <p>From the samples I measured each posterior's \(\Omega_m\)–\(\sigma_8\) correlation and the direction of its long axis, written as \(\sigma_8\,\Omega_m^{\alpha} = \text{const}\) (the axis is reported only where |ρ| > 0.5). I also computed the fractional width of \(S = \sigma_8(\Omega_m/0.3)^a\) for several values of \(a\). On the 405 CV maps (one cosmology), I checked whether the correlation the posteriors claim matches the actual correlation of the estimates across maps, and tested the hypothesis that an overdense slice pushes both estimates up.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Weak lensing constrains \(S_8 = \sigma_8\sqrt{\Omega_m/0.3}\) (α ≈ 0.5, a negative correlation). If the CNN only rediscovered that degeneracy, it would add little. The CV test is a stringent check of the posterior <i>shape</i>: with the cosmology fixed, all scatter is cosmic variance, so the correlation of point estimates across maps should equal the correlation inside each posterior.</p></div>
+            <h3>No lensing-style degeneracy, and the posterior shape checks out</h3>
+            <p>From the samples I measured each posterior's \(\Omega_m\)–\(\sigma_8\) correlation and the fractional width of \(S = \sigma_8(\Omega_m/0.3)^a\). Weak lensing constrains \(S_8 = \sigma_8\sqrt{\Omega_m/0.3}\); if the CNN only rediscovered that degeneracy it would add little. On the 405 CV maps, where all scatter is cosmic variance, the correlation of estimates across maps should equal the correlation inside each posterior.</p>
             <figure class="fig wide">
               <a href="img/cnn/npe_degeneracy.png"><img src="img/cnn/npe_degeneracy.png" alt="Example single-map posteriors and posterior correlation across parameter space" loading="lazy"></a>
-              <figcaption><b>Figure 20.</b> Left: 68%/95% NPE contours for several test maps across the prior box (stars: truth; dotted: lines of constant lensing \(S_8\) through each truth). The contours are compact and mildly tilted with <i>positive</i> slope, not along the lensing direction. They widen and clip at the high-\(\Omega_m\) edge. Right: median posterior correlation per test universe, positive almost everywhere (median +0.34), somewhat stronger at low \(\Omega_m\).</figcaption>
+              <figcaption><b>Figure 7.</b> Left: 68%/95% NPE contours for several test maps (stars: truth; dotted: lines of constant lensing \(S_8\)). The contours are compact and mildly tilted with <i>positive</i> slope. Right: median posterior correlation per test universe (median +0.34).</figcaption>
             </figure>
             <figure class="fig wide">
               <a href="img/cnn/npe_cv_test.png"><img src="img/cnn/npe_cv_test.png" alt="NPE posterior means for CV maps colored by slice overdensity, and estimate errors vs overdensity" loading="lazy"></a>
-              <figcaption><b>Figure 21.</b> CV test. Left: NPE posterior means for all 405 CV maps (truth: star at 0.3, 0.8), colored by the slice's log overdensity; the cloud is elongated along a positive diagonal. Middle and right: estimate error vs \(\ln(\bar\Sigma/\langle\bar\Sigma\rangle_{\rm CV})\) with linear fits. Denser slices push both estimates up, but weakly compared with the scatter.</figcaption>
+              <figcaption><b>Figure 8.</b> CV test. Left: NPE posterior means for all 405 CV maps (truth: star at 0.3, 0.8), colored by the slice's log overdensity. Middle and right: estimate error vs slice overdensity; denser slices push both estimates up, but weakly.</figcaption>
             </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>Quantity (final run)</th><th class="num">Value</th></tr></thead>
-              <tbody>
-                <tr><td>Posterior correlation ρ(\(\Omega_m,\sigma_8\)), median (16–84%)</td><td class="num">+0.34 (+0.17 to +0.48)</td></tr>
-                <tr><td>Fraction with |ρ| > 0.5; their long-axis α</td><td class="num">12%; −0.21 (−0.23 to −0.19)</td></tr>
-                <tr><td>Median fractional std: \(\Omega_m\) / \(\sigma_8\)</td><td class="num">7.8% / 3.0%</td></tr>
-                <tr><td>Lensing \(S_8\) (a = 0.5) / best combination (a = −0.15)</td><td class="num">5.7% / 2.8%</td></tr>
-                <tr><td>CV: compressor bias \(\Omega_m\) / \(\sigma_8\); scatter</td><td class="num">+0.0100 / −0.0042; 0.0294 / 0.0292</td></tr>
-                <tr><td>CV: NPE mean bias \(\Omega_m\) / \(\sigma_8\); scatter</td><td class="num">+0.0035 / +0.0067; 0.0260 / 0.0261</td></tr>
-                <tr><td>CV: correlation of estimates across maps (NPE)</td><td class="num">+0.40 ± 0.04</td></tr>
-                <tr><td>CV: median correlation inside single-map posteriors</td><td class="num">+0.41</td></tr>
-                <tr><td>CV: overdensity vs \(\Omega_m\) / \(\sigma_8\) estimate</td><td class="num">r = +0.26 ± 0.05 / +0.19 ± 0.05</td></tr>
-                <tr><td>CV: estimate correlation after removing overdensity trend</td><td class="num">+0.37 ± 0.04</td></tr>
-                <tr><td>CV: truth inside 68% / 95% region</td><td class="num">75% / 98%</td></tr>
-              </tbody>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>There is no strong degeneracy. \(\sigma_8\) alone (3.0%) is essentially as well measured as the best combination (2.8%), and the lensing \(S_8\) combination is <i>worse</i> (5.7%). The small residual correlation is positive, the opposite sign to lensing. On the CV set the posteriors' claimed correlation (+0.41) matches the empirical one (+0.40 ± 0.04), so the posteriors get the joint shape right at the fiducial, and coverage there is 75% / 98%, slightly conservative. The overdensity hypothesis explains only a small part of the correlation (+0.40 → +0.37 after removing it), so most of it has another origin.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>The best-measured exponent is not stable between runs: a = −0.10 in the 170-simulation run vs −0.15 in the final run, with the long-axis α at −0.22 and −0.21. Its sign and rough size are robust; the precise value is not. The CV test covers one cosmology only.</p></div>
+            <div class="callout result"><span class="title">Result</span><p>There is no strong degeneracy: \(\sigma_8\) alone (3.0%) is essentially as well measured as the best combination (2.8%), and the lensing \(S_8\) combination is <i>worse</i> (5.7%). On the CV set the posteriors' claimed correlation (+0.41) matches the empirical one (+0.40 ± 0.04), and coverage there is 75% / 98% for the 68% / 95% regions. Slice overdensity explains only a small part of the correlation (+0.40 → +0.37 after removing it).</p></div>
           </section>
         </div>
 
-        <h2 id="troubleshooting">Troubleshooting log</h2>
-        <p>The project took about three weeks (17 Nov – 5 Dec 2026 in git), moving from a notebook to a sectioned script. These are the issues that changed results or design, in roughly chronological order.</p>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Problem</th><th>Diagnosis</th><th>Fix</th></tr></thead>
-          <tbody>
-            <tr><td>CNN training too slow on CPU</td><td>256² inputs and width 16</td><td>2×2 average-pool to 128² (about 4× faster) and width 8; about 20–30 min per 10-epoch run</td></tr>
-            <tr><td>Risk of leakage between train and test</td><td>15 projections per simulation are highly correlated</td><td>Split by simulation with assertions; normalization from training maps only; bootstraps resample simulations</td></tr>
-            <tr><td>P(k) baseline might be artificially weak</td><td>"P(k) only" barely beat guessing</td><td>Added the mean-density feature (r = 0.75 with \(\Omega_m\)); cross-checked with ridge, quadratic ridge, a 500-epoch MLP and a Fisher forecast; all agree</td></tr>
-            <tr><td>Log-density filter might leak small-scale information</td><td>Log is nonlinear and mixes scales</td><td>Added a linear-density filter. The first version (R = 1/k<sub>max</sub> plus a sharp cut) needed 15–18% of pixels clipped; replaced with a pure Gaussian, R = 2/k<sub>max</sub>, which needs 0% clipping</td></tr>
-            <tr><td>Interrupted cells left the notebook inconsistent (<code>KeyboardInterrupt</code> in training, <code>KeyError: 2.0</code> in bootstrap)</td><td>Long trainings in a notebook; state depended on execution order</td><td>Moved everything to <code>cosmo_CNN.py</code> with sections, checkpoint caching, stored test predictions and logs. The notebook's saved outputs are stale (from a 1-epoch model)</td></tr>
-            <tr><td>Hydro maps on a different scale</td><td>Stored as mass per (Mpc/h)², about 104.86× the N-body per-pixel values</td><td>Multiply by the pixel area; assert that the mean-density ratio is within 5% (got 1.0002)</td></tr>
-            <tr><td><code>sbi</code>'s validation split mixes maps of one universe</td><td>Random sample-level split</td><td>Custom flow training loop with early stopping on 30 held-out simulations</td></tr>
-            <tr><td>NPE posterior still improving with more data (170 sims)</td><td>Convergence test: log q rising from 85 to 170 sims</td><td>Added the 100 CNN-validation sims to the flow's training set (270)</td></tr>
-            
-          </tbody>
-        </table></div>
-
         <h2 id="next">Open questions &amp; next steps</h2>
         <ul>
-          <li><b>Why does the baryonic shift ignore feedback strength?</b> Correlations with all four feedback parameters are |r| ≤ 0.13. Candidates: TNG physics common to all runs (gas cooling, galaxy formation) dominates the change in the matter field, or the varied parameters act mostly on scales the 128² CNN doesn't resolve. I haven't tested either.</li>
-          <li><b>Why do the log and linear filters trade off \(\Omega_m\) against \(\sigma_8\)?</b> The linear filter is about 0.004 worse in \(\Omega_m\) and 0.005–0.007 better in \(\sigma_8\). The log filter's constant \(\Omega_m\) baryonic shift suggests it carries small-scale density information, but I have no mechanism for the \(\sigma_8\) side.</li>
-          <li><b>Cross-simulation robustness.</b> The hydro-trained CNN is only tested on TNG. The meaningful test is training on TNG and testing on SIMBA/Astrid maps, ideally with scale cuts, since \(k_{\max}\approx 4\) gave the most robust \(\sigma_8\) in Step 8.</li>
-          <li><b>NPE on hydro maps.</b> All NPE work used N-body maps. A hydro-trained compressor plus flow would give calibrated posteriors that marginalize over feedback.</li>
-          <li><b>Edge calibration.</b> The SBC excess in the top bin and the −0.02 to −0.03 bias near the upper prior edges remain. Options: a neural spline flow (configured but about 8× slower), more flow training data (log q is still rising at 270 simulations), or posterior ensembling across the three seeds.</li>
-          <li><b>Training-seed variance of the CNNs</b> is not in any error bar. Several of the linear-vs-log differences are 3–9σ against test noise but could be comparable to seed-to-seed scatter.</li>
-          <li><b>Undertrained CNNs.</b> All CNNs ran 10 epochs at width 8, and the validation loss was still falling. The absolute RMSEs are probably upper bounds; the comparisons between models used identical settings.</li>
+          <li><b>Why does the baryonic shift ignore feedback strength?</b> Possibly TNG physics common to all runs dominates, or the varied parameters act on scales the 128² CNN doesn't resolve.</li>
+          <li><b>Cross-simulation robustness.</b> Train on TNG and test on SIMBA/Astrid maps, ideally with scale cuts, since \(k_{\max}\approx 4\) gave the most robust \(\sigma_8\).</li>
+          <li><b>NPE on hydro maps.</b> A hydro-trained compressor plus flow would give calibrated posteriors that marginalize over feedback.</li>
+          <li><b>Edge calibration.</b> Fix the −0.02 to −0.03 bias near the upper prior edges with a neural spline flow, more flow training data, or ensembling across seeds.</li>
+          <li><b>Training budget and seed variance.</b> All CNNs ran 10 epochs at width 8 with validation loss still falling, and seed-to-seed scatter is not in any error bar.</li>
         </ul>
       </article>
     </div>

@@ -47,20 +47,14 @@
           <li><a href="#methods">Methods</a></li>
           <li><a href="#results">Results</a>
             <ol>
-              <li><a href="#step-seed">1. Seed session: NumPy MCLMC vs HMC</a></li>
-              <li><a href="#step-validate">2. Free-field validation</a></li>
-              <li><a href="#step-l16">3. L = 16 scan</a></li>
-              <li><a href="#step-l32">4. L = 32 first pass</a></li>
-              <li><a href="#step-seeds">5. Three seeds, random starts</a></li>
-              <li><a href="#step-split">6. Splitting the metric</a></li>
-              <li><a href="#step-equil">7. Equilibrated starts</a></li>
-              <li><a href="#step-paper">8. Size dependence and the paper</a></li>
-              <li><a href="#step-gauss">9. Field level: Gaussian model</a></li>
-              <li><a href="#step-amclmc">10. Adjusted MCLMC and step-size fixes</a></li>
-              <li><a href="#step-pmwd">11. Field level: pmwd 2LPT</a></li>
+              <li><a href="#step-validate">1. Validation</a></li>
+              <li><a href="#step-benchmark">2. L = 16 and L = 32 benchmark</a></li>
+              <li><a href="#step-starts">3. Random vs equilibrated starts</a></li>
+              <li><a href="#step-rs">4. Comparison with Robnik &amp; Seljak</a></li>
+              <li><a href="#step-gauss">5. Field level: Gaussian bias and fix</a></li>
+              <li><a href="#step-pmwd">6. Field level: pmwd 2LPT</a></li>
             </ol>
           </li>
-          <li><a href="#troubleshooting">Troubleshooting log</a></li>
           <li><a href="#next">Open questions</a></li>
         </ol>
       </aside>
@@ -76,236 +70,85 @@
         <div class="summary">
           <h3>At a glance</h3>
           <ul>
-            <li><b>Lattice \(\phi^4\), L = 32, equilibrated starts:</b> MCLMC beats NUTS by about 7× per gradient for λ = 4.0, 4.25 (λ<sub>c</sub>) and 4.5. That holds on both metrics I used, with and without tuning/warmup cost.</li>
-            <li><b>The starting state matters at and below λ<sub>c</sub>.</b> From random starts, MCLMC appeared to lose most of its advantage at λ<sub>c</sub> (2.5×), and NUTS varied 8× between seeds at λ = 4.0. Both effects disappear when the chains start from equilibrated configurations.</li>
-            <li><b>Compared with the paper,</b> the shape agrees: the ratio is flat in λ, there's no MCLMC-specific dip at λ<sub>c</sub>, MCLMC efficiency barely changes with L, and NUTS degrades with L. The size doesn't match yet: about 7× at L = 32 here, against the paper's 10–100× at L = 64 (sampling only) and ≥ 40× including tuning.</li>
-            <li><b>Field level, Gaussian model with an exact posterior:</b> unadjusted MCLMC with the default tuning was visibly biased. The tuned step size sat where the energy error was 6–76× the tuning target. An explicit energy-error check after tuning removes the bias.</li>
-            <li><b>Field level, pmwd 2LPT (16³, d = 4098):</b> after a second fix (an energy-error check every block of steps during sampling), MCLMC agrees with NUTS on (Ω<sub>m</sub>, σ<sub>8</sub>) (z = −0.07, −0.08) and is about 4× more efficient per gradient on them, and 6–7× on the field's power spectrum. This is one data realization with 4 chains.</li>
+            <li><b>Lattice \(\phi^4\), L = 32:</b> from equilibrated starts, MCLMC beats NUTS by about 7× per gradient at λ = 4.0, 4.25 (λ<sub>c</sub>) and 4.5, on both metrics, with and without tuning cost. From random starts the ratio at λ<sub>c</sub> looked like 2.5×, a burn-in artifact.</li>
+            <li><b>Compared with Robnik &amp; Seljak (2023),</b> the shape agrees (flat in λ, MCLMC barely changes with L, NUTS degrades), but the size does not yet: about 7× at L = 32 here vs Robnik &amp; Seljak's 10–100× at L = 64 (sampling only) and ≥ 40× including tuning.</li>
+            <li><b>Field level, Gaussian model with an exact posterior:</b> unadjusted MCLMC with default tuning was visibly biased (energy error 6–76× the tuning target). An explicit energy-error check after tuning removes the bias.</li>
+            <li><b>Field level, pmwd 2LPT (16³, d = 4098):</b> with an energy check every block of steps during sampling, MCLMC agrees with NUTS on (Ω<sub>m</sub>, σ<sub>8</sub>) (z = −0.07, −0.08) and is about 4× more efficient on them, 6–7× on the field's power spectrum.</li>
           </ul>
         </div>
 
         <h2 id="goals">Goals</h2>
-        <p>MCLMC (Robnik &amp; Seljak, <a href="https://arxiv.org/abs/2303.18221"><i>Fluctuation without dissipation: Microcanonical Langevin Monte Carlo</i></a>) is advertised as an order of magnitude or more faster than NUTS on high-dimensional targets such as lattice field theories. I wanted to test that claim myself, and see what it takes to make a fair comparison. Concretely:</p>
+        <p>MCLMC (Robnik &amp; Seljak 2023, <a href="https://arxiv.org/abs/2303.18221"><i>Fluctuation without dissipation: Microcanonical Langevin Monte Carlo</i></a>) is advertised as an order of magnitude or more faster than NUTS on high-dimensional targets. I wanted to test that claim and see what a fair comparison takes:</p>
         <ol>
-          <li>Reproduce the lattice \(\phi^4\) benchmark of the paper's Sec. 7.1 (efficiency vs coupling λ, near the critical point λ<sub>c</sub> ≈ 4.25) at lattice sizes my laptop can handle (L = 16 and 32).</li>
-          <li>Understand where the MCLMC/NUTS ratio comes from and how robust it is: against seeds, against the metric, against the chains' starting state, and against tuning cost.</li>
-          <li>Carry the comparison to a problem closer to my interests, field-level inference of cosmological parameters from a 3D density field (in the spirit of Bayer, Seljak &amp; Modi, arXiv:2307.09504). Check not only speed but also <em>bias</em>, since MCLMC as used here has no Metropolis correction.</li>
+          <li>Reproduce the lattice \(\phi^4\) benchmark of Robnik &amp; Seljak's Sec. 7.1 (efficiency vs coupling λ near λ<sub>c</sub> ≈ 4.25) at L = 16 and 32.</li>
+          <li>Test how robust the MCLMC/NUTS ratio is against seeds, metric, starting state and tuning cost.</li>
+          <li>Carry the comparison to field-level inference of cosmological parameters (in the spirit of Bayer, Seljak &amp; Modi 2023, arXiv:2307.09504), checking <em>bias</em> as well as speed, since MCLMC as used here has no Metropolis correction.</li>
         </ol>
 
         <h2 id="technique">Technique</h2>
 
         <h3>Target 1: lattice \(\phi^4\) in two dimensions</h3>
-        <p>The field \(\phi_{ij}\) lives on an \(L\times L\) periodic lattice, so the dimension is \(d = L^2\). The target is \(p(\phi)\propto e^{-S[\phi]}\) with the action of the paper's Eq. (20):</p>
+        <p>The field \(\phi_{ij}\) lives on an \(L\times L\) periodic lattice (\(d = L^2\)), with target \(p(\phi)\propto e^{-S[\phi]}\) and the action of Robnik &amp; Seljak's Eq. (20):</p>
         \[ S[\phi] = \sum_{i,j}\Big[\,2\phi_{ij}\big(2\phi_{ij}-\phi_{i+1,j}-\phi_{i,j+1}\big) + m^2\phi_{ij}^2 + \lambda\,\phi_{ij}^4\Big], \qquad m^2 = -4 . \]
-        <p>With \(m^2 = -4\) the diagonal \(\phi^2\) terms cancel, leaving a double-well potential at each site coupled to its neighbours. As λ decreases, the system goes from a disordered phase to an ordered (magnetized) phase through a continuous transition at λ<sub>c</sub> ≈ 4.25 (Ising universality class). Near λ<sub>c</sub> the correlation length grows, and the slow collective mode, the magnetization \(|\tilde\phi_0|^2 = L^2\bar\phi^2\), decorrelates slowly (critical slowing down). For validation I also used the free field (λ = 0, \(m^2 = 0.5\)), where the power spectrum is known exactly:</p>
-        \[ \langle|\tilde\phi_k|^2\rangle = \frac{1}{8 + 2m^2 - 4\cos k_x - 4\cos k_y}. \]
+        <p>As λ decreases the system orders through a continuous transition at λ<sub>c</sub> ≈ 4.25, where the slow collective mode, the magnetization \(|\tilde\phi_0|^2 = L^2\bar\phi^2\), decorrelates slowly (critical slowing down).</p>
 
-        <h3>Baseline: HMC and NUTS</h3>
-        <p>Hamiltonian Monte Carlo adds a Gaussian momentum \(p\sim\mathcal N(0, M)\) and integrates \(H(x,p) = -\log p(x) + \tfrac12 p^\top M^{-1}p\) with the leapfrog scheme. A Metropolis step, \(\min(1, e^{-\Delta H})\), removes the discretization error, so HMC is asymptotically unbiased for any step size. The momentum is fully resampled every trajectory. NUTS (No-U-Turn Sampler) chooses the trajectory length adaptively, doubling it until the path starts to turn back. I used NumPyro's NUTS with default diagonal mass-matrix and step-size adaptation. One leapfrog step costs one gradient, so I count NUTS gradients as the number of leapfrog steps, warmup included.</p>
+        <h3>MCLMC vs NUTS</h3>
+        <p>NUTS is Hamiltonian Monte Carlo with an adaptive trajectory length and a Metropolis step, so it is unbiased for any step size; each leapfrog step costs one gradient. MCLMC instead uses <em>isokinetic</em> dynamics, where the unit-norm velocity \(u\) only rotates,</p>
+        \[ \dot x = u, \qquad \dot u = \frac{1}{d-1}\big(I - u u^\top\big)\,\nabla\log p(x), \]
+        <p>and is partially refreshed after every step, \(u \leftarrow (c_1 u + c_2\,\nu/\sqrt d)/\lVert\cdot\rVert\) with \(c_1 = e^{-\varepsilon/L}\). Its hyperparameters are the step size \(\varepsilon\) and decoherence length \(L\). <b>There is no accept/reject step:</b> \(\varepsilon\) is tuned so the energy error per dimension \(\langle\Delta E^2\rangle/d\) hits a target (\(5\times10^{-4}\), BlackJAX's default), so MCLMC is asymptotically biased. <b>Adjusted MCLMC</b> adds a Metropolis step to the same trajectories and is unbiased by construction.</p>
 
-        <h3>MCLMC</h3>
-        <p>MCLMC replaces Hamiltonian dynamics with <em>isokinetic</em> (energy-sampling Hamiltonian, ESH) dynamics. The velocity \(u\) has unit norm and only rotates:</p>
-        \[ \dot x = u, \qquad \dot u = \frac{1}{d-1}\big(I - u u^\top\big)\,\nabla\log p(x). \]
-        <p>With this dynamics the marginal over \(x\) is exactly \(p(x)\), with no momentum distribution to equilibrate. Instead of full momentum refreshes, MCLMC partially refreshes \(u\) after every step (the "Langevin" part):</p>
-        \[ u \leftarrow \frac{c_1 u + c_2\,\nu/\sqrt d}{\lVert c_1 u + c_2\,\nu/\sqrt d\rVert}, \qquad c_1 = e^{-\varepsilon/L}, \quad c_2 = \sqrt{1-c_1^2}, \quad \nu\sim\mathcal N(0, I). \]
-        <p>There are two hyperparameters: the step size \(\varepsilon\) and the momentum decoherence length \(L\) (not to be confused with the lattice size; I write "L = 16" for lattices and \(L\) in math for the decoherence length). The velocity update over time \(\varepsilon\) has a closed form. With \(e = g/|g|\), \(\delta = \varepsilon |g|/(d-1)\) and \(\zeta = e^{-\delta}\),</p>
-        \[ u' \propto e\,(1-\zeta)\big(1+\zeta + (u\cdot e)(1-\zeta)\big) + 2\zeta\,u . \]
-        <p>I used the minimal-norm (McLachlan / Omelyan) splitting with \(\lambda_{\rm MN} = 0.1932\), which costs 2 gradients per step. <b>There is no accept/reject step.</b> The integration error is controlled instead by tuning \(\varepsilon\) so that the energy error per dimension, \(\langle\Delta E^2\rangle/d\), hits a target. I used \(5\times10^{-4}\), BlackJAX's default; the paper uses 0.02, which is discussed in <a href="#step-validate">step 2</a>. MCLMC is therefore <em>asymptotically biased</em>, with a bias that should shrink with \(\langle\Delta E^2\rangle/d\). This becomes central in the field-level part.</p>
-        <p><b>Adjusted MCLMC</b> (BlackJAX's <code>adjusted_mclmc_dynamic</code>, the "MAMS" variant) runs the same isokinetic trajectories, with a random number of steps around \(L/\varepsilon\) per proposal, and adds a Metropolis accept/reject step. That makes it unbiased by construction. I tuned it to 0.9 acceptance.</p>
-
-        <h3>Efficiency metrics</h3>
-        <p>All efficiencies are effective samples per gradient evaluation. I report each one twice, for sampling only and including MCLMC tuning / NUTS warmup.</p>
-        <ul>
-          <li><b>\(b_2\), the paper's metric.</b> Using the running average over \(n\) samples, averaged over chains,
-          \[ b_2^2(n) = \frac{1}{L^2}\sum_k \left(\frac{\langle|\tilde\phi_k|^2\rangle_n - \langle|\tilde\phi_k|^2\rangle_{\rm ref}}{\langle|\tilde\phi_k|^2\rangle_{\rm ref}}\right)^2 , \qquad \mathrm{ESS} = 2/b_2^2 . \]
-          I record the first sample where \(b_2 < 0.1\) (so ESS = 200) and report \(200/\)(gradients spent until then). "All modes" is the paper's version. "Bulk" excludes \(k=0\), which I added in <a href="#step-split">step 6</a>.</li>
-          <li><b>Magnetization ESS.</b> The integrated autocorrelation time \(\tau = 1 + 2\sum_{t=1}^{W}\rho(t)\) of \(|\tilde\phi_0|^2\), with Sokal automatic windowing (stop at the first \(W \ge 5\tau\)). ESS \(= N/\tau\) is summed over chains and divided by the gradients spent.</li>
-          <li><b>Field level.</b> When the exact posterior is known, I use \(b^2(n) = \operatorname{mean}_i (E_n[x_i^2]-E[x_i^2])^2/\operatorname{Var}[x_i^2]\) over the field modes, with ESS = \(1/b^2\) and a target of \(b^2 = 0.01\) (ESS = 100). For \((\Omega_m,\sigma_8)\) I use the autocorrelation ESS, taking the worse of the two. When there is no exact posterior (pmwd), I use the autocorrelation ESS of \((\Omega_m,\sigma_8)\) and of the whitened field's power in 6 \(k\) bins.</li>
-        </ul>
+        <h3>Efficiency metric</h3>
+        <p>All efficiencies are effective samples per gradient, reported for sampling only and including tuning/warmup. The main \(\phi^4\) metric is Robnik &amp; Seljak's \(b_2\):</p>
+        \[ b_2^2(n) = \frac{1}{L^2}\sum_k \left(\frac{\langle|\tilde\phi_k|^2\rangle_n - \langle|\tilde\phi_k|^2\rangle_{\rm ref}}{\langle|\tilde\phi_k|^2\rangle_{\rm ref}}\right)^2 , \qquad \mathrm{ESS} = 2/b_2^2 , \]
+        <p>scored at the first sample where \(b_2 < 0.1\). I also use the autocorrelation ESS of the magnetization, and at the field level the autocorrelation ESS of \((\Omega_m,\sigma_8)\) and of the field's power in \(k\) bins.</p>
 
         <h3>Target 2: field-level inference</h3>
-        <p>On a periodic \(16^3\) grid with 4 Mpc/h cells (64 Mpc/h box, the smallest grid in Bayer et al.), the sampled parameters are the cosmology \(\theta = (\Omega_m, \sigma_8)\) and the whitened initial modes \(s\sim\mathcal N(0,I)\), so \(d = 16^3 + 2 = 4098\). The model is</p>
-        \[ \delta = \mathcal F(s;\theta), \qquad d_{\rm obs} = \delta + n, \quad n\sim\mathcal N(0, N\,I), \]
+        <p>On a periodic \(16^3\) grid (64 Mpc/h box), the parameters are \(\theta = (\Omega_m, \sigma_8)\) and the whitened initial modes \(s\sim\mathcal N(0,I)\), so \(d = 4098\):</p>
         \[ \log p(s,\theta\mid d_{\rm obs}) = -\tfrac12\lVert s\rVert^2 - \frac{\lVert d_{\rm obs}-\mathcal F(s;\theta)\rVert^2}{2N} + \log\big|J_{\rm logit}\big| + \text{const}. \]
-        <p>Two forward models \(\mathcal F\):</p>
-        <ul>
-          <li><b>Gaussian (linear):</b> \(\delta = \mathrm{IFFT}\big(\sqrt{P_\theta(k)}\;\mathrm{FFT}(s)\big)\), with a BBKS transfer function (\(\Gamma = \Omega_m h\), \(h = 0.7\), \(n_s = 0.96\)) normalized to \(\sigma_8\). Given θ every Fourier mode is an independent Gaussian (a Wiener filter), so integrating over θ on a 2D grid gives the <em>exact</em> posterior moments of every coordinate.</li>
-          <li><b>pmwd 2LPT:</b> pmwd's second-order Lagrangian perturbation theory displaces particles directly to \(a = 1\), and they are deposited on the grid with cloud-in-cell. This is mildly nonlinear and has no exact posterior. Unbiasedness is checked by comparing unadjusted MCLMC with NUTS and adjusted MCLMC, which are both unbiased by construction.</li>
-        </ul>
-        <p>The prior is uniform on \(\Omega_m\in[0.1,0.6]\), \(\sigma_8\in[0.4,1.2]\). θ is sampled in logit space. The noise variance per voxel is the linear signal power at \(k = 0.5\,h\)/Mpc (SNR = 1 there). The paper's Fourier preconditioner rescales the modes, \(s = \mathrm{IFFT}(c_k\,\mathrm{FFT}(z))\) with \(c_k = \sqrt{N/(P_{\rm fid}(k)+N)}\), which is the posterior standard deviation of each mode at the fiducial cosmology.</p>
+        <p>The forward model \(\mathcal F\) is either <b>Gaussian</b> (linear, BBKS power spectrum), where the exact posterior is available by quadrature over θ, or <b>pmwd 2LPT</b>, which is mildly nonlinear and has no exact posterior; there unadjusted MCLMC is checked against NUTS and adjusted MCLMC.</p>
 
         <h2 id="methods">Methods</h2>
         <dl class="setup">
-          <dt>Software</dt><dd>JAX 0.11 (float64), BlackJAX 1.7.1 (<code>mclmc</code>, <code>mclmc_find_L_and_step_size</code>, <code>adjusted_mclmc_dynamic</code>), NumPyro 0.22 (NUTS, HMC), pmwd. I also wrote a NumPy MCLMC (<code>mclmc.py</code>) to cross-check BlackJAX.</dd>
-          <dt>Hardware</dt><dd>Windows laptop CPU. No GPU.</dd>
-          <dt>\(\phi^4\) lattices</dt><dd>L = 16 (d = 256) and L = 32 (d = 1024). \(m^2 = -4\), λ ∈ {3.5, 4.0, 4.25, 4.5, 5.0, 6.0}.</dd>
-          <dt>MCLMC (\(\phi^4\))</dt><dd>Isokinetic McLachlan integrator. Tuned per chain with <code>mclmc_find_L_and_step_size</code> (energy-error target \(5\times10^{-4}\), no preconditioning). <code>num_steps</code> fixed at 2000·(L/16), of which BlackJAX spends 30% (600·(L/16) steps) on tuning, so tuning cost does not grow with the number of samples. 8 chains × 20 000·(L/16) steps.</dd>
-          <dt>NUTS (\(\phi^4\))</dt><dd>NumPyro defaults, 500 warmup iterations, 8 chains × 5 000·(L/16) samples, vectorized in batches of 4.</dd>
-          <dt>Reference</dt><dd>16 NUTS chains × 10 000·(L/16) samples (thinned by L/16), 1 000 warmup, one run per λ. The log estimates the relative error of the slowest (\(k=0\)) mode at 0.2–1.9%, well below the 10% threshold of \(b_2\). The L = 32 references for λ = 4.0, 4.25, 4.5 are cached in <code>ref_cache/</code>.</dd>
-          <dt>Starts</dt><dd><i>Random:</i> \(\phi_{ij}\sim\mathcal N(0,1)\). <i>Equilibrated:</i> final states of the reference chains, a different subset per seed.</dd>
-          <dt>Field-level runs</dt><dd>4 chains per sampler. MCLMC: 10 000 steps after tuning with <code>num_steps</code> = 5000. NUTS: 2 000 samples after 500 warmup. HMC (Gaussian model only): 40 leapfrog steps, target acceptance 0.65. Adjusted MCLMC with \(k\) steps per proposal: 10 000·2/\(k\) proposals, so every variant gets about the same gradient budget.</dd>
-          <dt>pmwd model</dt><dd>2LPT to \(a = 1\), CIC to \(16^3\). \(\Omega_b = 0.05\), \(h = 0.7\), \(n_s = 0.96\) fixed. \(\sigma_8\) is set by rescaling \(A_s\), so the transfer/growth tables depend only on \(\Omega_m\). I precompute them on a 129-point \(\Omega_m\) grid and interpolate with Catmull-Rom (continuous gradient). Particles are float32 and the log density is accumulated in float64. Mock data come from the same model (truth \(\Omega_m = 0.3\), \(\sigma_8 = 0.8\)), with noise std 2.147 per voxel. The first 10% of each chain is discarded.</dd>
+          <dt>Software</dt><dd>JAX 0.11 (float64), BlackJAX 1.7.1 (<code>mclmc</code>, <code>adjusted_mclmc_dynamic</code>), NumPyro 0.22 (NUTS), pmwd, on a laptop CPU.</dd>
+          <dt>\(\phi^4\)</dt><dd>L = 16 and 32, \(m^2 = -4\), λ ∈ {3.5, 4.0, 4.25, 4.5, 5.0, 6.0}. MCLMC: 8 chains × 20 000·(L/16) steps. NUTS: 8 chains × 5 000·(L/16) samples, 500 warmup. Reference: 16 long NUTS chains per λ. Starts either random or equilibrated (final states of the reference chains).</dd>
+          <dt>Field level</dt><dd>4 chains per sampler. MCLMC: 10 000 steps after tuning. NUTS: 2 000 samples after 500 warmup. Adjusted MCLMC at about the same gradient budget. Mock data from the same model (truth \(\Omega_m = 0.3\), \(\sigma_8 = 0.8\)).</dd>
         </dl>
 
         <h2 id="results">Results</h2>
-        <p>The steps are in the order I did them for \(\phi^4\) (Oct 16, then Dec 13–16). The field-level work (Dec 14–17) ran partly in parallel and is grouped at the end. Every number is copied from the run logs in the repository.</p>
 
         <div class="steps">
 
-          <!-- ============================================================ -->
-          <section class="step" id="step-seed">
-            <h3>Seed session: NumPy MCLMC vs hand-written HMC</h3>
-            <p>In the seed session I implemented MCLMC from the paper in plain NumPy (<code>mclmc.py</code>): the ESH velocity update, the minimal-norm integrator, partial refresh, and a simplified tuner. The tuner uses a damped secant iteration on \(\log\varepsilon\) vs \(\log\langle\Delta E^2\rangle/d\), then sets \(L\) from the summed position variances. I compared it with a short hand-written HMC (20 leapfrog steps, step size adapted toward 0.8 acceptance), annealing λ from 6.0 down to 3.6 and carrying the state from one λ to the next as the paper does. Each panel shows the susceptibility \(\chi = L^2\,\mathrm{Var}(\bar\phi)\) and the ESS of \(\bar\phi\) per gradient.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Writing the sampler myself was the fastest way to understand the algorithm. Susceptibility is the textbook observable for locating the transition, and the paper's Fig. 1 uses it.</p></div>
-            <div class="fig-row">
-              <figure class="fig">
-                <a href="img/statistics/comparison.png"><img src="img/statistics/comparison.png" alt="Susceptibility and ESS per gradient vs lambda for MCLMC and HMC at L = 8" loading="lazy"></a>
-                <figcaption><b>Figure 1a.</b> L = 8. The susceptibility rises smoothly toward small λ. The two samplers roughly agree (HMC slightly higher below λ ≈ 4.6), and their ESS(\(\bar\phi\)) per gradient is similar, about \(2\times10^{-4}\)–\(10^{-2}\).</figcaption>
-              </figure>
-              <figure class="fig">
-                <a href="img/statistics/comparison_L16.png"><img src="img/statistics/comparison_L16.png" alt="Susceptibility and ESS per gradient vs lambda for MCLMC and HMC at L = 16" loading="lazy"></a>
-                <figcaption><b>Figure 1b.</b> L = 16. The samplers disagree badly on χ below λ<sub>c</sub>. At λ = 4.0, HMC gives about 55 and MCLMC about 1. MCLMC's ESS/gradient is higher there.</figcaption>
-              </figure>
-              <figure class="fig">
-                <a href="img/statistics/comparison_L32.png"><img src="img/statistics/comparison_L32.png" alt="Susceptibility and ESS per gradient vs lambda for MCLMC and HMC at L = 32" loading="lazy"></a>
-                <figcaption><b>Figure 1c.</b> L = 32. The χ peaks land at different λ (MCLMC at 4.25, HMC at 4.6). Both have an ESS minimum near λ<sub>c</sub>.</figcaption>
-              </figure>
-            </div>
-            <div class="callout result"><span class="title">Result</span><p>This setup could not decide which sampler is better. The two samplers disagree on χ, the quantity they are supposed to estimate, so at least one of them is not converged at these chain lengths (10 000 MCLMC steps, 2 000 HMC samples). An ESS from autocorrelation says nothing about a chain that is stuck. I needed (i) a reference answer that doesn't come from either sampler under test, (ii) a metric that compares to that reference, and (iii) better-tested implementations.</p></div>
-          </section>
-
-          <!-- ============================================================ -->
           <section class="step" id="step-validate">
-            <h3>Validating BlackJAX MCLMC on the free field</h3>
-            <p>I switched to BlackJAX's MCLMC and NumPyro's NUTS and adopted the paper's \(b_2\) metric. Before trusting BlackJAX, I ran it and my NumPy version on the exactly solvable free field (L = 16, λ = 0, \(m^2 = 0.5\)): first each with its own tuner, then both at the <em>same</em> \((\varepsilon, L)\) with tuning cost excluded.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Comparing at identical hyperparameters isolates the dynamics from the tuner, and the exact power spectrum checks both against the truth rather than against each other.</p></div>
-            <div class="table-wrap"><table>
-              <thead><tr><th>Free field, L = 16</th><th class="num">ε</th><th class="num">L</th><th class="num">ESS/grad, sampling</th><th class="num">ESS/grad, incl. tuning</th><th>note</th></tr></thead>
-              <tbody>
-                <tr><td>NumPy tuner</td><td class="num">6.153</td><td class="num">6.30</td><td class="num">—</td><td class="num">—</td><td>11 800 tuning gradients</td></tr>
-                <tr><td>BlackJAX tuner</td><td class="num">5.284</td><td class="num">8.09</td><td class="num">—</td><td class="num">—</td><td>1 200 tuning gradients</td></tr>
-                <tr><td>NumPy dynamics at BlackJAX's (ε, L)</td><td class="num">5.28</td><td class="num">8.09</td><td class="num">0.4831</td><td class="num">—</td><td>max |P/P<sub>true</sub> − 1| = 0.028</td></tr>
-                <tr><td>BlackJAX dynamics, same (ε, L)</td><td class="num">5.28</td><td class="num">8.09</td><td class="num">0.4425</td><td class="num">—</td><td>max |P/P<sub>true</sub> − 1| = 0.027</td></tr>
-                <tr><td>BlackJAX full pipeline, no precond.</td><td class="num">5.583</td><td class="num">7.47</td><td class="num">0.4545</td><td class="num">0.1220</td><td>⟨ΔE²⟩/d = 2.7e-4</td></tr>
-                <tr><td>BlackJAX full pipeline, diag. precond.</td><td class="num">15.306</td><td class="num">19.24</td><td class="num">0.4950</td><td class="num">0.1152</td><td>⟨ΔE²⟩/d = 5.1e-4</td></tr>
-                <tr><td>NUTS, 500 warmup</td><td class="num">—</td><td class="num">—</td><td class="num">0.0485</td><td class="num">0.0157</td><td>15.0 leapfrog steps/sample</td></tr>
-              </tbody>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>The two implementations agree. At identical (ε, L), sampling-only ESS/grad is 0.44 (BlackJAX) vs 0.48 (NumPy), and both reproduce every mode of the exact spectrum to within 2.8%. My tuner picks a similar ε but costs about 10× more gradients. Diagonal preconditioning makes no meaningful difference here, so I left it off for \(\phi^4\). On this Gaussian target MCLMC is about 9× more efficient than NUTS for sampling only (0.4545 vs 0.0485).</p></div>
-            <div class="callout fix"><span class="title">Troubleshooting</span><p>With the paper's energy-error target (\(\langle\Delta E^2\rangle/d = 0.02\)), my NumPy MCLMC left more than 10% bias in the high-\(k\) modes, so \(b_2\) never reached 0.1. Tightening the target to \(5\times10^{-4}\) fixed it. This was an early hint of the bias problem that returns in <a href=\"#step-gauss\">step 9</a>.</p></div>
+            <h3>Validation: from a NumPy prototype to BlackJAX</h3>
+            <p>In the seed session I wrote MCLMC in plain NumPy and compared it with a hand-written HMC. The two samplers disagreed badly on the susceptibility below λ<sub>c</sub>, so at least one was not converged, and an autocorrelation ESS cannot detect that. I switched to BlackJAX MCLMC and NumPyro NUTS, a long NUTS reference, and Robnik &amp; Seljak's \(b_2\) metric, and checked BlackJAX against my NumPy version on the exactly solvable free field.</p>
+            <figure class="fig">
+              <a href="img/statistics/comparison_L16.png"><img src="img/statistics/comparison_L16.png" alt="Susceptibility and ESS per gradient vs lambda for MCLMC and HMC at L = 16" loading="lazy"></a>
+              <figcaption><b>Figure 1.</b> Seed session, L = 16. The samplers disagree badly on χ below λ<sub>c</sub>. At λ = 4.0, HMC gives about 55 and MCLMC about 1.</figcaption>
+            </figure>
+            <div class="callout result"><span class="title">Result</span><p>At identical (ε, L), BlackJAX and NumPy MCLMC agree (sampling-only ESS/grad 0.44 vs 0.48) and both reproduce every mode of the exact spectrum to within 2.8%. On this Gaussian target MCLMC is about 9× more efficient than NUTS for sampling only (0.4545 vs 0.0485). With Robnik &amp; Seljak's energy-error target (0.02) my NumPy MCLMC left more than 10% bias in high-\(k\) modes, so I used \(5\times10^{-4}\) throughout.</p></div>
           </section>
 
-          <!-- ============================================================ -->
-          <section class="step" id="step-l16">
-            <h3>L = 16: full λ scan with the paper's metric</h3>
-            <p>Interacting \(\phi^4\) at \(m^2 = -4\), six values of λ, 8 chains per sampler, random starts, one seed. The reference for each λ is the long NUTS run.</p>
-            <figure class="fig wide">
-              <a href="img/statistics/benchmark_L16.png"><img src="img/statistics/benchmark_L16.png" alt="ESS per gradient vs lambda at L = 16 for MCLMC and NUTS, sampling only and including tuning" loading="lazy"></a>
-              <figcaption><b>Figure 2.</b> L = 16, ESS per gradient from the \(b_2 = 0.1\) crossing on \(|\tilde\phi_k|^2\). Left: sampling only. Right: including MCLMC tuning / NUTS warmup. MCLMC (blue) is above NUTS (orange) at every λ, with a dip at λ<sub>c</sub> = 4.25 (vertical line). On the right the curves are flatter because the fixed tuning/warmup cost is added to both.</figcaption>
-            </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>λ</th><th class="num">MCLMC</th><th class="num">NUTS</th><th class="num">ratio</th><th class="num">MCLMC +tune</th><th class="num">NUTS +warmup</th><th class="num">ratio</th><th class="num">NUTS steps</th><th class="num">ε</th><th class="num">L</th></tr></thead>
-              <tbody>
-                <tr><td>6.00</td><td class="num">0.1976</td><td class="num">0.0601</td><td class="num">3.3</td><td class="num">0.0904</td><td class="num">0.0132</td><td class="num">6.8</td><td class="num">17.4</td><td class="num">2.67</td><td class="num">11.48</td></tr>
-                <tr><td>5.00</td><td class="num">0.1894</td><td class="num">0.0516</td><td class="num">3.7</td><td class="num">0.0887</td><td class="num">0.0125</td><td class="num">7.1</td><td class="num">15.8</td><td class="num">2.80</td><td class="num">13.69</td></tr>
-                <tr><td>4.50</td><td class="num">0.1269</td><td class="num">0.0235</td><td class="num">5.4</td><td class="num">0.0720</td><td class="num">0.0098</td><td class="num">7.4</td><td class="num">19.7</td><td class="num">2.92</td><td class="num">15.07</td></tr>
-                <tr><td>4.25</td><td class="num">0.0759</td><td class="num">0.0284</td><td class="num">2.7</td><td class="num">0.0521</td><td class="num">0.0107</td><td class="num">4.9</td><td class="num">17.6</td><td class="num">2.93</td><td class="num">11.23</td></tr>
-                <tr><td>4.00</td><td class="num">0.1988</td><td class="num">0.0272</td><td class="num">7.3</td><td class="num">0.0907</td><td class="num">0.0109</td><td class="num">8.3</td><td class="num">15.5</td><td class="num">2.88</td><td class="num">7.66</td></tr>
-                <tr><td>3.50</td><td class="num">0.2941</td><td class="num">0.0609</td><td class="num">4.8</td><td class="num">0.1064</td><td class="num">0.0146</td><td class="num">7.3</td><td class="num">15.1</td><td class="num">2.92</td><td class="num">5.60</td></tr>
-              </tbody>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>MCLMC wins everywhere at L = 16: 2.7–7.3× sampling only and 4.9–8.3× including tuning. Including tuning the ratio is <em>larger</em>, because NUTS's 500-iteration warmup (at about 15–20 gradients per iteration) costs more than MCLMC's tuning. The weakest point is λ<sub>c</sub>, where MCLMC's efficiency dips while NUTS's does not.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>One seed and random starts. Steps 5–7 show that both choices matter at and below λ<sub>c</sub>.</p></div>
-          </section>
-
-          <!-- ============================================================ -->
-          <section class="step" id="step-l32">
-            <h3>L = 32: first pass</h3>
-            <p>I repeated the scan at L = 32 (d = 1024), scaling chain lengths, the tuning budget and the reference length by L/16 = 2. The first run covered λ = 6.0 and 5.0 and was then stopped (the log ends with exit code 127). The NUTS references at L = 32 took 8–34 minutes each on this CPU. I then ran λ = 4.5, 4.25 and 4.0 separately (<code>_crit</code>).</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>The paper's main claim concerns how the advantage scales with lattice size, so I needed a second size. L = 64 was out of reach (roughly 10+ hours for the references alone), so the run was split by λ to keep each job under about an hour.</p></div>
-            <figure class="fig wide">
-              <a href="img/statistics/benchmark_L32_crit.png"><img src="img/statistics/benchmark_L32_crit.png" alt="ESS per gradient vs lambda at L = 32 for lambda 4.0 to 4.5" loading="lazy"></a>
-              <figcaption><b>Figure 3.</b> L = 32, λ = 4.0–4.5, one seed, random starts. MCLMC's efficiency falls by an order of magnitude from λ = 4.5 to 4.0 (0.19 → 0.015), while NUTS falls only about 3× (0.024 → 0.008). The gap closes on both panels.</figcaption>
-            </figure>
+          <section class="step" id="step-benchmark">
+            <h3>L = 16 and L = 32 benchmark (random starts)</h3>
+            <p>I scanned λ at L = 16, then at L = 32 (d = 1024) with chain lengths and references scaled by 2. L = 64 was out of reach on this CPU.</p>
             <figure class="fig wide">
               <a href="img/statistics/benchmark_L16_L32.png"><img src="img/statistics/benchmark_L16_L32.png" alt="Combined L = 16 and L = 32 efficiency and MCLMC/NUTS ratio vs lambda" loading="lazy"></a>
-              <figcaption><b>Figure 4.</b> L = 16 (blue) vs L = 32 (orange), first-pass single-seed runs. Left: ESS per gradient, sampling only (circles MCLMC, open squares NUTS). Right: MCLMC/NUTS ratio, sampling only (solid) and including tuning/warmup (dotted). At λ ≥ 4.5 the L = 32 ratio is higher (7.5–8×) than at L = 16 (3–5×). At λ ≤ 4.25 the L = 32 ratio collapses to 1.9–3.0×. The λ ≤ 4.25 points at L = 32 are superseded by steps 5–7.</figcaption>
+              <figcaption><b>Figure 2.</b> L = 16 (blue) vs L = 32 (orange), single-seed runs from random starts. Left: ESS per gradient, sampling only. Right: MCLMC/NUTS ratio, sampling only (solid) and including tuning/warmup (dotted). At λ ≥ 4.5 the L = 32 ratio is higher (7.5–8×) than at L = 16 (3–5×). At λ ≤ 4.25 the L = 32 ratio collapses to 1.9–3.0×; those points are superseded by the next step.</figcaption>
             </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>λ (L = 32)</th><th class="num">MCLMC</th><th class="num">NUTS</th><th class="num">ratio</th><th class="num">ratio incl. tuning</th><th class="num">NUTS steps</th><th class="num">ref. τ(k=0) [samples]</th><th class="num">ref. rel. error k=0</th></tr></thead>
-              <tbody>
-                <tr><td>6.00</td><td class="num">0.2500</td><td class="num">0.0333</td><td class="num">7.5</td><td class="num">7.6</td><td class="num">34.5</td><td class="num">7</td><td class="num">0.006</td></tr>
-                <tr><td>5.00</td><td class="num">0.2101</td><td class="num">0.0255</td><td class="num">8.2</td><td class="num">8.1</td><td class="num">43.9</td><td class="num">24</td><td class="num">0.011</td></tr>
-                <tr><td>4.50</td><td class="num">0.1898</td><td class="num">0.0236</td><td class="num">8.0</td><td class="num">7.7</td><td class="num">34.2</td><td class="num">93</td><td class="num">0.017</td></tr>
-                <tr><td>4.25</td><td class="num">0.0272</td><td class="num">0.0089</td><td class="num">3.0</td><td class="num">4.0</td><td class="num">31.1</td><td class="num">207</td><td class="num">0.011</td></tr>
-                <tr><td>4.00</td><td class="num">0.0153</td><td class="num">0.0080</td><td class="num">1.9</td><td class="num">2.7</td><td class="num">31.1</td><td class="num">59</td><td class="num">0.002</td></tr>
-              </tbody>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>The first pass gave two different stories. In the disordered phase (λ ≥ 4.5) the advantage roughly doubled from L = 16 to L = 32, in line with the paper. At and below λ<sub>c</sub> it nearly vanished. Taken at face value, that would mean MCLMC suffers from critical slowing down much more than NUTS, which contradicts the paper's claim. Before believing that, I had to check whether it was real or a measurement artifact.</p></div>
+            <div class="callout result"><span class="title">Result</span><p>MCLMC wins at every λ at L = 16: 2.7–7.3× sampling only and 4.9–8.3× including tuning. At L = 32 the advantage roughly doubled in the disordered phase but nearly vanished at and below λ<sub>c</sub>, which would contradict Robnik &amp; Seljak's claim, so I had to check whether it was real.</p></div>
           </section>
 
-          <!-- ============================================================ -->
-          <section class="step" id="step-seeds">
-            <h3>Three seeds at λ<sub>c</sub> and below (random starts)</h3>
-            <p>I reran λ = 4.25 and 4.0 at L = 32 with three independent seeds per λ. Each seed uses different sampler keys, and all seeds share the cached reference.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>The \(b_2\) metric records a single first-crossing time, and near λ<sub>c</sub> the slowest modes have \(\tau\) of about 200 samples. One run could easily be lucky or unlucky.</p></div>
-            <figure class="fig wide">
-              <a href="img/statistics/benchmark_L32_seeds.png"><img src="img/statistics/benchmark_L32_seeds.png" alt="ESS per gradient at lambda 4.0 and 4.25 at L = 32, mean and min-max over 3 seeds" loading="lazy"></a>
-              <figcaption><b>Figure 5.</b> L = 32, random starts, all-modes \(b_2\), mean with min–max bars over 3 seeds. At λ = 4.0 the NUTS bar spans almost a decade (0.003–0.024). At λ = 4.25 every seed agrees closely, and the ratio there is low (about 2–3×).</figcaption>
-            </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>λ</th><th>seed</th><th class="num">MCLMC</th><th class="num">NUTS</th><th class="num">ratio</th><th class="num">ratio incl. tuning</th></tr></thead>
-              <tbody>
-                <tr><td>4.25</td><td>0</td><td class="num">0.0425</td><td class="num">0.0204</td><td class="num">2.1</td><td class="num">3.8</td></tr>
-                <tr><td>4.25</td><td>1</td><td class="num">0.0517</td><td class="num">0.0210</td><td class="num">2.5</td><td class="num">4.3</td></tr>
-                <tr><td>4.25</td><td>2</td><td class="num">0.0654</td><td class="num">0.0221</td><td class="num">3.0</td><td class="num">4.8</td></tr>
-                <tr><td>4.00</td><td>0</td><td class="num">0.0524</td><td class="num">0.0091</td><td class="num">5.7</td><td class="num">6.1</td></tr>
-                <tr><td>4.00</td><td>1</td><td class="num">0.0279</td><td class="num">0.0237</td><td class="num">1.2</td><td class="num">2.6</td></tr>
-                <tr><td>4.00</td><td>2</td><td class="num">0.0444</td><td class="num">0.0031</td><td class="num">14.5</td><td class="num">11.8</td></tr>
-              </tbody>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>At λ = 4.0 the single-seed 1.9× from step 4 was not representative. Across seeds the ratio ranges from 1.2 to 14.5, driven mainly by NUTS varying 8× between seeds. At λ<sub>c</sub>, however, the low ratio is reproducible: 2.5 ± 0.4. The question became <em>why</em> MCLMC does comparatively badly at λ<sub>c</sub>.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>The single-seed numbers from step 4 at λ = 4.25 and 4.0 fall below this 3-seed range: a single first-crossing measurement is noisy here, which is why every later point uses several seeds.</p></div>
-          </section>
-
-          <!-- ============================================================ -->
-          <section class="step" id="step-split">
-            <h3>Splitting the metric: is it the \(k = 0\) mode?</h3>
-            <p>My hypothesis was that the first crossing of \(b_2\) is controlled by the single slowest number, the \(k = 0\) mode (the magnetization), and that its large fluctuations make the metric noisy. I added two metrics to the same runs: "bulk" \(b_2\) over the \(k \ne 0\) modes only, and the autocorrelation ESS of \(|\tilde\phi_0|^2\), which estimates the magnetization directly.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>If \(k=0\) drives the noise, the bulk metric should be stable and the magnetization ESS should show where each sampler struggles. An autocorrelation ESS uses the whole chain rather than one crossing time, so it should be far less noisy.</p></div>
-            <figure class="fig wide">
-              <a href="img/statistics/benchmark_L32_split.png"><img src="img/statistics/benchmark_L32_split.png" alt="Three-panel plot: b2 all modes, b2 on k != 0 modes, autocorrelation ESS of k = 0, at lambda 4.0 and 4.25" loading="lazy"></a>
-              <figcaption><b>Figure 6.</b> L = 32, random starts, 3 seeds, three metrics (sampling only). The first two panels are practically identical, so excluding \(k=0\) changes nothing. The magnetization ESS (right) is 10–50× lower than the \(b_2\) ESS, has small error bars, and shows both samplers slowing down by a similar factor from λ = 4.0 to 4.25.</figcaption>
-            </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>λ</th><th class="num">ratio, all modes</th><th class="num">ratio, bulk</th><th class="num">ratio, magnetization</th><th class="num">τ<sub>0</sub> MCLMC / NUTS (seed 0)</th></tr></thead>
-              <tbody>
-                <tr><td>4.25</td><td class="num">2.5 ± 0.4 | 4.3 ± 0.4</td><td class="num">2.5 ± 0.4 | 4.3 ± 0.4</td><td class="num">5.5 ± 0.4 | 5.6 ± 0.4</td><td class="num">567 / 222</td></tr>
-                <tr><td>4.00</td><td class="num">7.1 ± 5.5 | 6.8 ± 3.8</td><td class="num">7.1 ± 5.5 | 6.8 ± 3.8</td><td class="num">4.6 ± 0.9 | 4.7 ± 0.9</td><td class="num">183 / 52</td></tr>
-              </tbody>
-              <caption>Mean ± std over 3 seeds, shown as sampling only | incl. tuning. τ<sub>0</sub> is the integrated autocorrelation time of \(|\tilde\phi_0|^2\) in steps (MCLMC) or samples (NUTS).</caption>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p><b>Hypothesis ruled out.</b> Excluding \(k=0\) left \(b_2\) unchanged in every run, so the noise and the low ratio at λ<sub>c</sub> come from many long-wavelength modes, not from the magnetization alone. The magnetization ESS is stable (std 0.4–0.9) and gives MCLMC a clear 4.6–5.5× advantage even from random starts. The two metrics disagree at λ<sub>c</sub> (2.5× vs 5.5×), which suggested that something affecting many modes at once, but not the stationary autocorrelation, was contaminating \(b_2\). A burn-in transient fits that description.</p></div>
-          </section>
-
-          <!-- ============================================================ -->
-          <section class="step" id="step-equil">
-            <h3>Equilibrated starts</h3>
-            <p>I saved the final states of the 16 reference chains and started the benchmark chains of both samplers from them, a different subset per seed. Both samplers still go through their full tuning/warmup. I ran λ = 4.0 (<code>_equil</code>), then λ = 4.5 and 4.25 (<code>_equil2</code>), 3 seeds each.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Below λ<sub>c</sub> the field orders. A random start breaks into domains of opposite magnetization separated by walls, and the walls dissolve slowly. That relaxation affects many long-wavelength modes at once, which matches the symptoms in step 6. The \(b_2\) running average includes the transient, so a random-start benchmark measures burn-in as well as mixing. The paper avoids this by annealing, starting each λ from the previous λ's final state.</p></div>
-            <div class="fig-row">
-              <figure class="fig">
-                <a href="img/statistics/benchmark_L32_equil.png"><img src="img/statistics/benchmark_L32_equil.png" alt="Three metrics at lambda 4.0 from equilibrated starts" loading="lazy"></a>
-                <figcaption><b>Figure 7a.</b> λ = 4.0, equilibrated starts. MCLMC's \(b_2\) efficiency rises to about 0.16 (from about 0.04 with random starts). NUTS's spread shrinks.</figcaption>
-              </figure>
-              <figure class="fig">
-                <a href="img/statistics/benchmark_L32_equil2.png"><img src="img/statistics/benchmark_L32_equil2.png" alt="Three metrics at lambda 4.25 and 4.5 from equilibrated starts" loading="lazy"></a>
-                <figcaption><b>Figure 7b.</b> λ = 4.25 and 4.5, equilibrated starts. The λ = 4.5 points have very small spread. At λ<sub>c</sub> the \(b_2\) bars stay wide for both samplers.</figcaption>
-              </figure>
-            </div>
+          <section class="step" id="step-starts">
+            <h3>Random vs equilibrated starts at L = 32</h3>
+            <p>With three seeds from random starts, the ratio at λ = 4.0 ranged from 1.2 to 14.5 (NUTS varied 8× between seeds), while at λ<sub>c</sub> the low ratio was reproducible, 2.5 ± 0.4. Excluding the \(k = 0\) mode from \(b_2\) changed nothing, and the magnetization ESS already gave MCLMC a 4.6–5.5× advantage. That pointed to a burn-in transient affecting many modes at once, so I reran from equilibrated starts (final states of the reference chains), 3 seeds per λ.</p>
+            <div class="callout why"><span class="title">Why this choice</span><p>Below λ<sub>c</sub> a random start breaks into domains that relax slowly, and the \(b_2\) running average includes that transient. Robnik &amp; Seljak avoid it by annealing from the previous λ's final state.</p></div>
             <figure class="fig wide">
               <a href="img/statistics/phi4_L32_equil_ratio.png"><img src="img/statistics/phi4_L32_equil_ratio.png" alt="MCLMC/NUTS efficiency ratio vs lambda at L = 32 with equilibrated starts, bulk and magnetization metrics" loading="lazy"></a>
-              <figcaption><b>Figure 8.</b> The headline result: MCLMC/NUTS ratio at L = 32 from equilibrated starts, mean and min–max over 3 seeds. Solid: bulk \(b_2\). Dashed: magnetization ESS. Left: sampling only. Right: including tuning/warmup. Both metrics sit at 6–8× across λ = 4.0–4.5 with no dip at λ<sub>c</sub>. The \(b_2\) bar at λ<sub>c</sub> is wide (3.0–13.0), while the magnetization bar is tight.</figcaption>
+              <figcaption><b>Figure 3.</b> The headline result: MCLMC/NUTS ratio at L = 32 from equilibrated starts, mean and min–max over 3 seeds. Solid: bulk \(b_2\). Dashed: magnetization ESS. Left: sampling only. Right: including tuning/warmup. Both metrics sit at 6–8× across λ = 4.0–4.5 with no dip at λ<sub>c</sub>.</figcaption>
+            </figure>
+            <figure class="fig wide">
+              <a href="img/statistics/phi4_L32_start_effect.png"><img src="img/statistics/phi4_L32_start_effect.png" alt="ESS per gradient for random vs equilibrated starts at lambda 4.0 and 4.25" loading="lazy"></a>
+              <figcaption><b>Figure 4.</b> Random (open) vs equilibrated (filled) starts, 3 seeds each. Left, bulk \(b_2\): MCLMC gains 2–4× from equilibrated starts, NUTS much less, and NUTS's λ = 4.0 spread shrinks. Right, magnetization ESS: the starting state hardly matters.</figcaption>
             </figure>
             <div class="table-wrap"><table>
               <thead><tr><th>λ</th><th class="num">bulk \(b_2\), sampling</th><th class="num">bulk \(b_2\), incl. tuning</th><th class="num">magnetization, sampling</th><th class="num">magnetization, incl. tuning</th></tr></thead>
@@ -314,189 +157,73 @@
                 <tr><td>4.25 (λ<sub>c</sub>)</td><td class="num">7.0 (3.0–13.0)</td><td class="num">6.7 (4.5–9.3)</td><td class="num">7.0 (6.3–8.1)</td><td class="num">7.1 (6.5–8.2)</td></tr>
                 <tr><td>4.5</td><td class="num">7.7 (7.4–8.0)</td><td class="num">7.7 (7.6–7.8)</td><td class="num">6.4 (6.1–6.7)</td><td class="num">6.6 (6.3–6.8)</td></tr>
               </tbody>
-              <caption>Table 1. L = 32, equilibrated starts: MCLMC/NUTS ratio, mean (min–max) over 3 seeds.</caption>
+              <caption>L = 32, equilibrated starts: MCLMC/NUTS ratio, mean (min–max) over 3 seeds.</caption>
             </table></div>
-            <figure class="fig wide">
-              <a href="img/statistics/phi4_L32_start_effect.png"><img src="img/statistics/phi4_L32_start_effect.png" alt="ESS per gradient for random vs equilibrated starts at lambda 4.0 and 4.25" loading="lazy"></a>
-              <figcaption><b>Figure 9.</b> Random (open) vs equilibrated (filled) starts at L = 32, 3 seeds each. Left, bulk \(b_2\): MCLMC (blue) gains 2–4× from equilibrated starts, NUTS (orange) much less, and NUTS's huge λ = 4.0 spread shrinks. Right, magnetization ESS: the starting state hardly matters, as expected for a stationary autocorrelation measure.</figcaption>
-            </figure>
-            <div class="table-wrap"><table>
-              <thead><tr><th>λ</th><th>start</th><th class="num">MCLMC, bulk</th><th class="num">NUTS, bulk</th><th class="num">MCLMC, magn.</th><th class="num">NUTS, magn.</th><th class="num">ratio, bulk</th></tr></thead>
-              <tbody>
-                <tr><td>4.0</td><td>random</td><td class="num">0.042 (0.028–0.052)</td><td class="num">0.012 (0.003–0.024)</td><td class="num">0.0040</td><td class="num">0.0009</td><td class="num">7.1 (1.2–14.5)</td></tr>
-                <tr><td>4.0</td><td>equilibrated</td><td class="num">0.157 (0.105–0.228)</td><td class="num">0.027 (0.017–0.034)</td><td class="num">0.0053</td><td class="num">0.0008</td><td class="num">6.3 (3.1–8.3)</td></tr>
-                <tr><td>4.25</td><td>random</td><td class="num">0.054 (0.043–0.066)</td><td class="num">0.021 (0.021–0.022)</td><td class="num">0.0011</td><td class="num">0.0002</td><td class="num">2.5 (2.1–3.0)</td></tr>
-                <tr><td>4.25</td><td>equilibrated</td><td class="num">0.108 (0.052–0.154)</td><td class="num">0.019 (0.009–0.030)</td><td class="num">0.0012</td><td class="num">0.0002</td><td class="num">7.0 (3.0–13.0)</td></tr>
-              </tbody>
-              <caption>Table 2. Sampling-only ESS per gradient, mean (min–max) over 3 seeds.</caption>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>From equilibrated starts, MCLMC is about 7× more efficient than NUTS at L = 32 for all three λ, including λ<sub>c</sub>, on both metrics, with or without tuning cost. The apparent collapse at λ<sub>c</sub> was a burn-in artifact. MCLMC loses more to burn-in on the \(b_2\) metric than NUTS does. My interpretation, not tested: its sampling phase is so short in gradient terms that a fixed relaxation transient is a larger fraction of it. Both samplers <em>do</em> slow down at λ<sub>c</sub> on the magnetization: from λ = 4.5 to 4.25, MCLMC drops from 0.0020 to 0.0012 and NUTS from 0.0003 to 0.0002 ESS per gradient. They drop by about the same proportion, so the ratio stays flat.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>The domain-wall explanation is inferred from the efficiencies (NUTS's spread at λ = 4.0 collapses from 8× to 2×, MCLMC's bulk efficiency rises 2–4×), not seen directly in field configurations. Even in equilibrium, \(b_2\) at λ<sub>c</sub> stays noisy (seed std 4.3 vs 0.3 at λ = 4.5).</p></div>
+            <div class="callout result"><span class="title">Result</span><p>From equilibrated starts MCLMC is about 7× more efficient than NUTS at L = 32 for all three λ, including λ<sub>c</sub>, on both metrics, with or without tuning cost. The apparent collapse at λ<sub>c</sub> was a burn-in artifact. Both samplers slow down at λ<sub>c</sub> on the magnetization by about the same proportion, so the ratio stays flat.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>The domain-wall explanation is inferred from the efficiencies, not seen directly in field configurations, and \(b_2\) at λ<sub>c</sub> stays noisy even in equilibrium.</p></div>
           </section>
 
-          <!-- ============================================================ -->
-          <section class="step" id="step-paper">
-            <h3>Lattice-size dependence and comparison with the paper</h3>
-            <p>Step 7 showed that random starts are harmless in the disordered phase: at λ = 4.5, L = 32, the single-seed random-start ratio (8.0 / 7.7) matches the 3-seed equilibrated result (7.7 / 7.7). So I can use the first-pass λ ≥ 4.5 numbers to look at how the ratio depends on L.</p>
+          <section class="step" id="step-rs">
+            <h3>Comparison with Robnik &amp; Seljak (2023)</h3>
             <div class="table-wrap"><table>
-              <thead><tr><th>λ</th><th class="num">MCLMC L=16</th><th class="num">MCLMC L=32</th><th class="num">NUTS L=16</th><th class="num">NUTS L=32</th><th class="num">ratio L=16 (s / +t)</th><th class="num">ratio L=32 (s / +t)</th></tr></thead>
+              <thead><tr><th></th><th>Robnik &amp; Seljak (2023), Sec. 7.1</th><th>This study</th></tr></thead>
               <tbody>
-                <tr><td>6.0</td><td class="num">0.198</td><td class="num">0.250</td><td class="num">0.060</td><td class="num">0.033</td><td class="num">3.3 / 6.8</td><td class="num">7.5 / 7.6</td></tr>
-                <tr><td>5.0</td><td class="num">0.189</td><td class="num">0.210</td><td class="num">0.052</td><td class="num">0.026</td><td class="num">3.7 / 7.1</td><td class="num">8.2 / 8.1</td></tr>
-                <tr><td>4.5</td><td class="num">0.127</td><td class="num">0.190</td><td class="num">0.024</td><td class="num">0.024</td><td class="num">5.4 / 7.4</td><td class="num">8.0 / 7.7</td></tr>
-              </tbody>
-              <caption>Table 3. λ ≥ 4.5, random starts, 1 seed, all-modes \(b_2\), ESS per gradient, sampling only (s) and incl. tuning (+t).</caption>
-            </table></div>
-            <div class="table-wrap"><table>
-              <thead><tr><th></th><th>Paper (2303.18221, Sec. 7.1)</th><th>This study</th></tr></thead>
-              <tbody>
-                <tr><td>Metric</td><td>\(b_2\) on \(\langle|\tilde\phi_k|^2\rangle\), gradients until \(b_2 = 0.1\)</td><td>same, plus magnetization ESS</td></tr>
-                <tr><td>Reference</td><td>"a very long NUTS run"</td><td>16 × 10–20 k NUTS samples per λ</td></tr>
-                <tr><td>Starts</td><td>annealing from high λ</td><td>random or equilibrated</td></tr>
                 <tr><td>Lattices</td><td>8, 16, 32, 64</td><td>16, 32</td></tr>
-                <tr><td>Baselines</td><td>NUTS and HMC</td><td>NUTS only</td></tr>
-                <tr><td>MCLMC vs λ and L</td><td>independent</td><td>roughly, for \(b_2\) at λ ≥ 4.5. On the magnetization MCLMC slows down at λ<sub>c</sub>, as much as NUTS</td></tr>
-                <tr><td>NUTS scaling</td><td>ESS ∝ \(L^{-1/2}\)</td><td>1.8–2× drop from L = 16 to 32 at λ = 5–6 (\(L^{-1/2}\) predicts 1.4×). Flat at λ = 4.5</td></tr>
+                <tr><td>Starts</td><td>annealing from high λ</td><td>random or equilibrated</td></tr>
+                <tr><td>MCLMC vs λ and L</td><td>independent</td><td>roughly, for \(b_2\) at λ ≥ 4.5</td></tr>
                 <tr><td>Advantage, sampling only</td><td>10–100× at L = 64</td><td>7–8× at L = 32</td></tr>
                 <tr><td>Advantage, incl. tuning</td><td>≥ 40× at L = 64</td><td>≈ 7× at L = 32, barely changed from L = 16</td></tr>
               </tbody>
             </table></div>
-            <div class="callout result"><span class="title">Result</span><p>The qualitative picture agrees with the paper. MCLMC's efficiency stays roughly flat as L grows, while NUTS needs longer trajectories: about 15–20 gradients per sample at L = 16 and 31–44 at L = 32. So the sampling-only advantage grows from 3–5× to 7.5–8× in the disordered phase. If the ratio kept roughly doubling per doubling of L, L = 64 would land near 11–16×, the low end of the paper's 10–100×. That is an extrapolation, not a measurement.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p><b>The gap including tuning is the real disagreement.</b> In my setup, MCLMC's tuning from scratch costs more gradients than its whole sampling run, so it dominates the total. The paper's annealing hands each λ an already-tuned state; reusing tuned parameters would probably move my number toward theirs, but I have not tested that yet.</p></div>
+            <div class="callout result"><span class="title">Result</span><p>The qualitative picture agrees with Robnik &amp; Seljak: MCLMC's efficiency stays roughly flat as L grows, while NUTS needs longer trajectories (about 15–20 gradients per sample at L = 16, 31–44 at L = 32), so the sampling-only advantage grows from 3–5× to 7.5–8× in the disordered phase. If it kept roughly doubling per doubling of L, L = 64 would land near 11–16×, the low end of Robnik &amp; Seljak's range; that is an extrapolation, not a measurement.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>The real gap is the ratio including tuning: in my setup MCLMC's tuning from scratch costs more than its sampling, whereas Robnik &amp; Seljak's annealing hands each λ an already-tuned state.</p></div>
           </section>
 
-          <!-- ============================================================ -->
           <section class="step" id="step-gauss">
-            <h3>Field level, Gaussian model: speed and a bias</h3>
-            <p>I built the field-level problem with a <em>linear</em> forward model, so the exact posterior is available by quadrature over \((\Omega_m,\sigma_8)\): \(\Omega_m = 0.1986 \pm 0.0654\), \(\sigma_8 = 0.9031 \pm 0.0739\) (truth 0.3, 0.8). The noisy data realization pulls the posterior away from the truth. I ran MCLMC, NUTS and HMC (4 chains each) without and with the Fourier \((P+N)/N\) preconditioner. An earlier smoke test (<code>field_quick_nuts.log</code>, 2 chains) was used only to debug NUTS/HMC and the metric.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>In \(\phi^4\) the "truth" is itself a NUTS run. Here the answer is exact, so I could test unbiasedness, not just speed, before moving to a nonlinear model where no exact answer exists. The parameterization (whitened modes plus cosmology, logit-transformed θ) is the same as in Bayer et al., so the samplers carry over unchanged.</p></div>
+            <h3>Field level, Gaussian model: a bias and its fix</h3>
+            <p>With a linear forward model the exact posterior is known (\(\Omega_m = 0.1986 \pm 0.0654\), \(\sigma_8 = 0.9031 \pm 0.0739\)), so I could test unbiasedness, not just speed. I ran MCLMC, NUTS and HMC with and without a Fourier preconditioner, then tried adjusted MCLMC and an explicit energy check that shrinks ε by 0.8× after tuning until \(\langle\Delta E^2\rangle/d\) is below target.</p>
             <div class="table-wrap"><table>
-              <thead><tr><th>sampler</th><th>precond.</th><th class="num">ESS/grad modes (s | +t)</th><th class="num">ESS/grad θ (s | +t)</th><th class="num">\(b^2\) end, θ</th><th class="num">Ω<sub>m</sub></th><th class="num">σ<sub>8</sub></th><th class="num">⟨ΔE²⟩/d</th></tr></thead>
+              <thead><tr><th>sampler (Fourier precond.)</th><th class="num">ESS/grad θ (s | +t)</th><th class="num">\(b^2\) end, θ</th><th class="num">Ω<sub>m</sub></th><th class="num">σ<sub>8</sub></th><th class="num">⟨ΔE²⟩/d</th></tr></thead>
               <tbody>
-                <tr><td><i>exact</i></td><td></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num">0.1986 ± 0.0654</td><td class="num">0.9031 ± 0.0739</td><td class="num"></td></tr>
-                <tr><td>MCLMC</td><td>none</td><td class="num">5.97e-2 | 2.14e-2</td><td class="num">7.64e-3 | 6.65e-3</td><td class="num">3.2e-1</td><td class="num">0.189 ± 0.119</td><td class="num">0.925 ± 0.156</td><td class="num">3.8e-2</td></tr>
-                <tr><td>NUTS</td><td>none</td><td class="num">1.86e-2 | 3.71e-3</td><td class="num">1.17e-2 | 8.67e-3</td><td class="num">4.5e-4</td><td class="num">0.199 ± 0.064</td><td class="num">0.903 ± 0.072</td><td class="num">—</td></tr>
-                <tr><td>HMC (40 steps)</td><td>none</td><td class="num">n/a</td><td class="num">8.61e-3 | 6.89e-3</td><td class="num">1.6e-3</td><td class="num">0.197 ± 0.064</td><td class="num">0.905 ± 0.073</td><td class="num">—</td></tr>
-                <tr><td>MCLMC</td><td>Fourier</td><td class="num">4.77e-2 | 1.96e-2</td><td class="num">1.37e-2 | 1.19e-2</td><td class="num">3.9e-1</td><td class="num">0.179 ± 0.066</td><td class="num">0.932 ± 0.087</td><td class="num">3.0e-3</td></tr>
-                <tr><td>NUTS</td><td>Fourier</td><td class="num">1.70e-2 | 3.50e-3</td><td class="num">7.75e-3 | 5.67e-3</td><td class="num">2.2e-3</td><td class="num">0.200 ± 0.065</td><td class="num">0.901 ± 0.073</td><td class="num">—</td></tr>
-                <tr><td>HMC (40 steps)</td><td>Fourier</td><td class="num">n/a</td><td class="num">7.51e-3 | 6.01e-3</td><td class="num">5.2e-2</td><td class="num">0.201 ± 0.057</td><td class="num">0.892 ± 0.068</td><td class="num">—</td></tr>
+                <tr><td><i>exact</i></td><td></td><td></td><td class="num">0.1986 ± 0.0654</td><td class="num">0.9031 ± 0.0739</td><td></td></tr>
+                <tr><td>MCLMC, default tuning</td><td class="num">1.37e-2 | 1.19e-2</td><td class="num">3.9e-1</td><td class="num">0.179 ± 0.066</td><td class="num">0.932 ± 0.087</td><td class="num">3.0e-3</td></tr>
+                <tr><td>MCLMC, energy check</td><td class="num">8.18e-3 | 6.61e-3</td><td class="num">7.4e-3</td><td class="num">0.199 ± 0.065</td><td class="num">0.901 ± 0.072</td><td class="num">6.6e-6</td></tr>
+                <tr><td>adjusted MCLMC, 16 steps</td><td class="num">5.81e-3 | 3.97e-3</td><td class="num">1.8e-3</td><td class="num">0.197 ± 0.064</td><td class="num">0.902 ± 0.072</td><td class="num">—</td></tr>
+                <tr><td>NUTS</td><td class="num">7.75e-3 | 5.67e-3</td><td class="num">2.2e-3</td><td class="num">0.200 ± 0.065</td><td class="num">0.901 ± 0.073</td><td class="num">—</td></tr>
               </tbody>
-              <caption>Gaussian model, 16³ × 4 Mpc/h, d = 4098, 4 chains (<code>field_level_16.log</code>, <code>field_level_16_precond.log</code>). "n/a": HMC's \(b^2\) on the modes never reached 0.01 (final value 1.3e-2 and 1.8e-1). Ω<sub>m</sub> and σ<sub>8</sub> are pooled mean ± sd.</caption>
+              <caption>Gaussian model, 16³, d = 4098, 4 chains. Ω<sub>m</sub> and σ<sub>8</sub> are pooled mean ± sd.</caption>
             </table></div>
-            <div class="callout result"><span class="title">Result</span><p>On face value MCLMC looked 2.8–3.2× faster than NUTS on the field modes and, with preconditioning, 1.8× faster on θ. <b>But its answer was wrong.</b> Without preconditioning its posterior widths for θ are about twice the exact ones (0.119 vs 0.065, 0.156 vs 0.074). With preconditioning, the mean of Ω<sub>m</sub> is low (0.179 vs 0.199) and σ<sub>8</sub>'s width is inflated (0.087 vs 0.074). The final \(b^2\) on θ is 0.32–0.39, against 4.5e-4–2.2e-3 for NUTS. In both cases the energy error per dimension (3.8e-2 and 3.0e-3) was 76× and 6× the tuning target of 5e-4. The tuner had settled at a step size where the integration error was far larger than it was supposed to be, and the unadjusted sampler pays for that in bias. Preconditioning helped (smaller energy error, 1.8× better θ efficiency) but did not remove the bias.</p></div>
-            <div class="callout fix"><span class="title">Troubleshooting</span><p>In the first smoke test the θ efficiency was erratic (absurdly high or <code>nan</code>), because scoring 2 numbers by the first crossing of \(b^2\) is mostly luck. I switched θ to the autocorrelation ESS, which is what the later runs report.</p></div>
+            <div class="callout result"><span class="title">Result</span><p>With default tuning MCLMC looked faster but <b>its answer was wrong</b>: without preconditioning its θ widths were about twice the exact ones, and with it Ω<sub>m</sub> was low and σ<sub>8</sub>'s width inflated. The realized energy error was 76× and 6× the tuning target. With the energy check the posterior matches the exact one, and MCLMC is roughly on par with NUTS on θ and 2.3× better on the field modes sampling only (3.9× including tuning). Adjusted MCLMC is unbiased but slower than NUTS on θ; its efficiency rises with trajectory length, so I used 16 steps for pmwd.</p></div>
           </section>
 
-          <!-- ============================================================ -->
-          <section class="step" id="step-amclmc">
-            <h3>Adjusted MCLMC, trajectory length, and step-size safeguards</h3>
-            <p>I tried two remedies, all with the Fourier preconditioner. (a) Adjusted MCLMC, which is unbiased by construction, with 2, 4, 8 and 16 integration steps per proposal at equal gradient budget. (b) Keep unadjusted MCLMC but back the step size away from the tuner's choice: first by a fixed factor, then with an explicit energy check that probes 500 steps after tuning and shrinks ε by 0.8× until \(\langle\Delta E^2\rangle/d\) is below the target.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>The adjusted sampler shows the price of exactness. The energy check targets the observed failure directly: the tuner reports success while the realized energy error is far above target.</p></div>
-            <div class="table-wrap"><table>
-              <thead><tr><th>sampler</th><th class="num">ESS/grad modes (s | +t)</th><th class="num">ESS/grad θ (s | +t)</th><th class="num">\(b^2\) end, θ</th><th class="num">Ω<sub>m</sub></th><th class="num">σ<sub>8</sub></th><th>info</th></tr></thead>
-              <tbody>
-                <tr><td>adjusted, 2 steps</td><td class="num">8.78e-3 | 5.26e-3</td><td class="num">1.52e-3 | 1.28e-3</td><td class="num">2.0e-2</td><td class="num">0.207 ± 0.068</td><td class="num">0.895 ± 0.075</td><td>acc. 0.95, ε 9.367, L 18.73</td></tr>
-                <tr><td>adjusted, 4 steps</td><td class="num">1.49e-2 | 6.95e-3</td><td class="num">2.42e-3 | 2.03e-3</td><td class="num">4.2e-3</td><td class="num">0.199 ± 0.067</td><td class="num">0.902 ± 0.076</td><td>acc. 0.98, ε 8.444, L 33.77</td></tr>
-                <tr><td>adjusted, 8 steps</td><td class="num">2.06e-2 | 6.94e-3</td><td class="num">4.44e-3 | 3.58e-3</td><td class="num">7.6e-3</td><td class="num">0.195 ± 0.063</td><td class="num">0.907 ± 0.073</td><td>acc. 0.99, ε 6.934, L 55.48</td></tr>
-                <tr><td>adjusted, 16 steps</td><td class="num">1.46e-2 | 3.95e-3</td><td class="num">5.81e-3 | 3.97e-3</td><td class="num">1.8e-3</td><td class="num">0.197 ± 0.064</td><td class="num">0.902 ± 0.072</td><td>acc. 0.99, ε 5.887, L 94.20</td></tr>
-                <tr><td>MCLMC, ε × 0.8</td><td class="num">3.83e-2 | 1.78e-2</td><td class="num">8.90e-3 | 7.74e-3</td><td class="num">2.8e-2</td><td class="num">0.196 ± 0.066</td><td class="num">0.907 ± 0.075</td><td>ε 9.693, ⟨ΔE²⟩/d 4.0e-4</td></tr>
-                <tr><td>MCLMC, energy check</td><td class="num">3.99e-2 | 1.38e-2</td><td class="num">8.18e-3 | 6.61e-3</td><td class="num">7.4e-3</td><td class="num">0.199 ± 0.065</td><td class="num">0.901 ± 0.072</td><td>ε 10.186, ⟨ΔE²⟩/d 6.6e-6</td></tr>
-                <tr><td><i>NUTS (step 9)</i></td><td class="num">1.70e-2 | 3.50e-3</td><td class="num">7.75e-3 | 5.67e-3</td><td class="num">2.2e-3</td><td class="num">0.200 ± 0.065</td><td class="num">0.901 ± 0.073</td><td>31 grads/sample</td></tr>
-                <tr><td><i>exact</i></td><td></td><td></td><td></td><td class="num">0.1986 ± 0.0654</td><td class="num">0.9031 ± 0.0739</td><td></td></tr>
-              </tbody>
-              <caption>Gaussian model, Fourier preconditioning, 4 chains (<code>field_level_16_amclmc.log</code>, <code>_amclmc8.log</code>, <code>_traj.log</code>, <code>_echeck.log</code>).</caption>
-            </table></div>
-            <div class="callout result"><span class="title">Result</span><p>Adjusted MCLMC is unbiased at every trajectory length, but its θ efficiency is 1.3–5× below NUTS and climbs steadily with trajectory length, from 1.52e-3 (2 steps) to 5.81e-3 (16 steps). So I used 16 steps for the pmwd benchmark. Backing off the step size fixes unadjusted MCLMC. With the energy check, ⟨ΔE²⟩/d drops to 6.6e-6, the posterior matches the exact one to the quoted precision, and the final \(b^2\) on θ (7.4e-3) falls within the range of the unbiased samplers. After the fix MCLMC is roughly on par with NUTS on θ (8.18e-3 vs 7.75e-3 sampling only, 6.61e-3 vs 5.67e-3 with tuning). On the field modes it is 2.3× better sampling only and 3.9× including tuning. The apparent 1.8× θ advantage in step 9 was partly bought with bias.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>The 0.8× back-off still leaves \(b^2_\theta\) = 2.8e-2, above all the unbiased runs, so a fixed back-off factor is not enough; the energy check is the fix. These are single runs with 4 chains on one data realization.</p></div>
-          </section>
-
-          <!-- ============================================================ -->
           <section class="step" id="step-pmwd">
             <h3>Field level, pmwd 2LPT: unadjusted MCLMC vs two unbiased samplers</h3>
-            <p>I replaced the linear model with pmwd's 2LPT forward model (<code>field_level_pmwd.py</code>) and wrote a benchmark (<code>benchmark_pmwd.py</code>) that needs no exact answer. It runs unadjusted MCLMC (with the step-4 energy check), adjusted MCLMC (16 steps/proposal) and NUTS, 4 chains each. Efficiency is the autocorrelation ESS of \((\Omega_m,\sigma_8)\) and of the whitened field's power in 6 \(k\) bins between 0.09 and 1.4 \(h\)/Mpc. Bias is \(z = (m - m_{\rm NUTS})/\sqrt{se^2 + se_{\rm NUTS}^2}\) with \(se = sd/\sqrt{\mathrm{ESS}}\), and I list per-chain means as well.</p>
-            <div class="callout why"><span class="title">Why this choice</span><p>Without an exact posterior, agreement between two samplers that are unbiased by construction (NUTS, adjusted MCLMC) is the best available truth. Per-chain means matter because on the Gaussian problem the bias showed up as a single stray chain rather than a uniform shift. I made the NUTS and adjusted-MCLMC records reusable (<code>--compare-to</code>), so MCLMC variants could be rerun in about 6 minutes instead of about 80.</p></div>
-
-            <h4>Run 1: probe check at 5e-4</h4>
-            <p>The first full run took 4976 s: MCLMC took 406 s for 4 chains, adjusted MCLMC 1207 s, NUTS 3359 s. NUTS used 127 gradients per sample. MCLMC was about 6–7.5× more efficient than NUTS, but its pooled σ<sub>8</sub> was off from NUTS by z = +2.96. One chain sat at σ<sub>8</sub> = 0.998 while the NUTS chains sit at 0.952–0.960. That chain's energy error during sampling was 5.5e-4, just <em>above</em> the threshold, even though it had passed the 500-step probe after tuning.</p>
-
-            <h4>Run 2: probe check at 1e-4 (<code>_tight</code>)</h4>
-            <p>Tightening the probe threshold to 1e-4 caught one chain (chain 1, ε 9.84 → 7.88, energy error 2.9e-5, σ<sub>8</sub> 0.979 → 0.957). The σ<sub>8</sub> = 0.998 chain again passed the probe and again ran at 5.5e-4 during sampling. z for σ<sub>8</sub> improved to +2.12 but remained significant.</p>
-
-            <h4>Run 3: block-by-block check during sampling (<code>_monitor</code>)</h4>
-            <p>Diagnosis: a 500-step probe can miss rare large energy jumps that occur later in the chain. So I check \(\langle\Delta E^2\rangle/d\) on every block of steps <em>during</em> sampling, threshold 1e-4. If a block fails, ε shrinks by 0.8×, everything sampled so far is discarded and counted as warmup, and sampling restarts. In the final run one chain (chain 2) triggered one shrink (ε 9.84 → 7.87) and discarded 1000 steps. All four chains then ended with energy errors of 2.6e-5–4.6e-5.</p>
-
-            <figure class="fig">
-              <a href="img/statistics/pmwd_lpt16_chains.png"><img src="img/statistics/pmwd_lpt16_chains.png" alt="Per-chain posterior mean of sigma_8 for three MCLMC versions, adjusted MCLMC and NUTS" loading="lazy"></a>
-              <figcaption><b>Figure 10.</b> Posterior mean of σ<sub>8</sub> per chain (circles) and pooled mean ± 2 MC errors (diamonds) for each sampler version. Shaded: NUTS pooled mean ± 2 MC errors. The first two MCLMC rows each have a chain at about 0.998 and a pooled mean outside the NUTS band. The block check (third row) brings all four chains into the 0.945–0.968 range and the pooled mean onto NUTS. Adjusted MCLMC sits somewhat low (0.942) with wide errors.</figcaption>
-            </figure>
-
-            <div class="table-wrap"><table>
-              <thead><tr><th>sampler</th><th class="num">Ω<sub>m</sub> (mean ± sd)</th><th class="num">σ<sub>8</sub> (mean ± sd)</th><th class="num">per-chain σ<sub>8</sub></th><th class="num">z vs NUTS (Ω<sub>m</sub>, σ<sub>8</sub>)</th><th class="num">max |z|, 6 P<sub>s</sub>(k) bins</th></tr></thead>
-              <tbody>
-                <tr><td>MCLMC, probe 5e-4</td><td class="num">0.2540 ± 0.1002</td><td class="num">0.9770 ± 0.1051</td><td class="num">0.965, 0.979, 0.998, 0.966</td><td class="num">(−0.55, +2.96)</td><td class="num">2.81</td></tr>
-                <tr><td>MCLMC, probe 1e-4</td><td class="num">0.2603 ± 0.1028</td><td class="num">0.9715 ± 0.1076</td><td class="num">0.965, 0.957, 0.998, 0.966</td><td class="num">(+0.64, +2.12)</td><td class="num">1.55</td></tr>
-                <tr><td>MCLMC, block check 1e-4</td><td class="num">0.2564 ± 0.1055</td><td class="num">0.9570 ± 0.1112</td><td class="num">0.967, 0.968, 0.945, 0.947</td><td class="num">(−0.07, −0.08)</td><td class="num">2.37</td></tr>
-                <tr><td>adjusted MCLMC (16)</td><td class="num">0.2674 ± 0.1043</td><td class="num">0.9419 ± 0.1082</td><td class="num">0.949, 0.942, 0.937, 0.940</td><td class="num">(+1.39, −1.40)</td><td class="num">1.10</td></tr>
-                <tr><td>NUTS</td><td class="num">0.2568 ± 0.1060</td><td class="num">0.9576 ± 0.1068</td><td class="num">0.960, 0.959, 0.952, 0.959</td><td class="num">—</td><td class="num">—</td></tr>
-              </tbody>
-              <caption>pmwd 2LPT 16³, 4 chains, first 10% discarded. Posterior sd ratios to NUTS are 0.93–1.04 for every sampler and observable.</caption>
-            </table></div>
-
+            <p>With pmwd's 2LPT forward model there is no exact answer, so agreement with NUTS and adjusted MCLMC (both unbiased by construction) is the check. With the post-tuning energy check alone, one MCLMC chain sat at σ<sub>8</sub> = 0.998 (z = +2.96 vs NUTS) even after tightening the threshold: a short probe misses rare large energy errors later in the chain. The fix was to check \(\langle\Delta E^2\rangle/d\) on every block of steps <em>during</em> sampling (threshold 1e-4), shrinking ε and restarting on failure.</p>
             <figure class="fig">
               <a href="img/statistics/pmwd_lpt16_posterior.png"><img src="img/statistics/pmwd_lpt16_posterior.png" alt="Omega_m - sigma_8 posterior contours from MCLMC, NUTS and adjusted MCLMC with marginals" loading="lazy"></a>
-              <figcaption><b>Figure 11.</b> Posterior of \((\Omega_m,\sigma_8)\), 68% and 95% contours (Gaussian KDE) with marginals, for MCLMC with the block check (blue), NUTS (orange dashed) and adjusted MCLMC (green dotted). The final MCLMC and NUTS contours nearly coincide. The posterior is broad and banana-shaped along the usual \(\sigma_8\)–\(\Omega_m\) degeneracy. The Ω<sub>m</sub> marginal runs into the prior edge at 0.1, and the truth (star) sits at the edge of the 68% region because this data realization favours high σ<sub>8</sub>.</figcaption>
+              <figcaption><b>Figure 5.</b> Posterior of \((\Omega_m,\sigma_8)\), 68% and 95% contours with marginals, for MCLMC with the block check (blue), NUTS (orange dashed) and adjusted MCLMC (green dotted). The final MCLMC and NUTS contours nearly coincide. The posterior is banana-shaped along the usual \(\sigma_8\)–\(\Omega_m\) degeneracy, and the truth (star) sits at the edge of the 68% region because this data realization favours high σ<sub>8</sub>.</figcaption>
             </figure>
-
             <figure class="fig wide">
               <a href="img/statistics/pmwd_lpt16_efficiency.png"><img src="img/statistics/pmwd_lpt16_efficiency.png" alt="Bar chart of ESS per gradient for MCLMC, NUTS and adjusted MCLMC on three observables" loading="lazy"></a>
-              <figcaption><b>Figure 12.</b> ESS per gradient (log scale) for the final MCLMC (block check), NUTS and adjusted MCLMC, on \((\Omega_m,\sigma_8)\) (worse of the two) and on the field power (worst and median \(k\) bin). Left: sampling only. Right: including tuning/warmup. MCLMC leads on every observable by roughly 4–7×. Adjusted MCLMC is close to NUTS sampling only and falls behind once its tuning is included.</figcaption>
+              <figcaption><b>Figure 6.</b> ESS per gradient (log scale) for the final MCLMC (block check), NUTS and adjusted MCLMC, on \((\Omega_m,\sigma_8)\) and on the field power (worst and median \(k\) bin). Left: sampling only. Right: including tuning/warmup. MCLMC leads on every observable by roughly 4–7×.</figcaption>
             </figure>
-
-            <div class="table-wrap"><table>
-              <thead><tr><th>sampler</th><th class="num">θ, worse of 2 (s | +t)</th><th class="num">P<sub>s</sub>(k) worst bin (s | +t)</th><th class="num">P<sub>s</sub>(k) median bin (s | +t)</th><th class="num">ESS (Ω<sub>m</sub>, σ<sub>8</sub>)</th></tr></thead>
-              <tbody>
-                <tr><td>MCLMC, probe 5e-4</td><td class="num">4.81e-3 | 3.85e-3</td><td class="num">9.11e-3 | 7.29e-3</td><td class="num">2.35e-2 | 1.88e-2</td><td class="num">570, 385</td></tr>
-                <tr><td>MCLMC, probe 1e-4</td><td class="num">5.04e-3 | 3.99e-3</td><td class="num">7.95e-3 | 6.30e-3</td><td class="num">2.27e-2 | 1.80e-2</td><td class="num">518, 403</td></tr>
-                <tr><td><b>MCLMC, block check 1e-4</b></td><td class="num">3.13e-3 | 2.43e-3</td><td class="num">7.02e-3 | 5.45e-3</td><td class="num">2.22e-2 | 1.73e-2</td><td class="num">484, 250</td></tr>
-                <tr><td>adjusted MCLMC (16)</td><td class="num">6.59e-4 | 3.25e-4</td><td class="num">1.14e-3 | 5.64e-4</td><td class="num">3.88e-3 | 1.91e-3</td><td class="num">222, 104</td></tr>
-                <tr><td>NUTS</td><td class="num">7.86e-4 | 5.77e-4</td><td class="num">1.22e-3 | 8.95e-4</td><td class="num">3.19e-3 | 2.34e-3</td><td class="num">1210, 799</td></tr>
-              </tbody>
-              <caption>Autocorrelation ESS summed over 4 chains, per gradient. Final MCLMC / NUTS ratios: θ 4.0× | 4.2×, worst bin 5.8× | 6.1×, median bin 7.0× | 7.4×.</caption>
-            </table></div>
-
-            <div class="callout result"><span class="title">Result</span><p>On the 2LPT problem, unadjusted MCLMC needed a safeguard beyond BlackJAX's tuner to be unbiased. With block-by-block energy monitoring it agrees with NUTS on \((\Omega_m,\sigma_8)\) (z = −0.07, −0.08; sd ratios 0.99, 1.04) and is about 4× more efficient on the cosmological parameters and 6–7× on the field, including all tuning and discarded steps. The safeguard cost some efficiency: θ ESS/grad fell from 4.81e-3 to 3.13e-3, partly because the shrunk chains move less per step. Adjusted MCLMC, though unbiased, was no faster than NUTS here.</p></div>
-            <div class="callout caveat"><span class="title">Caveat</span><p>This is <b>one data realization, one run per configuration, 4 chains</b>, so ESS values carry roughly ±30% uncertainty. Two small tensions remain: the final MCLMC has max |z| = 2.37 over the 6 power bins, and adjusted MCLMC differs from NUTS by z ≈ ±1.4 on (Ω<sub>m</sub>, σ<sub>8</sub>). Repeats are needed to tell chance from bias, and the N-body forward model has not been benchmarked yet.</p></div>
+            <div class="callout result"><span class="title">Result</span><p>With block-by-block energy monitoring, MCLMC agrees with NUTS on \((\Omega_m,\sigma_8)\) (z = −0.07, −0.08; sd ratios 0.99, 1.04) and is about 4× more efficient on the cosmological parameters and 6–7× on the field, including all tuning and discarded steps. Adjusted MCLMC, though unbiased, was no faster than NUTS here.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>This is one data realization with 4 chains, and small tensions remain (max |z| = 2.37 over the power bins; adjusted MCLMC at z ≈ ±1.4), so repeats are needed.</p></div>
           </section>
         </div>
 
-        <h2 id="troubleshooting">Troubleshooting log</h2>
-        <div class="table-wrap"><table>
-          <thead><tr><th>Symptom</th><th>Diagnosis</th><th>Fix / status</th></tr></thead>
-          <tbody>
-            <tr><td>Seed session: MCLMC and HMC disagree on χ by up to about 50× (L = 16, λ = 4.0).</td><td>No ground truth. Autocorrelation ESS cannot detect a stuck or unconverged chain.</td><td>Switched to BlackJAX/NumPyro, a long NUTS reference, and the paper's \(b_2\) metric.</td></tr>
-            <tr><td>NumPy MCLMC never reaches \(b_2 = 0.1\) on the free field.</td><td>The paper's energy-error target 0.02 leaves more than 10% bias in high-\(k\) modes.</td><td>Target \(5\times10^{-4}\) used throughout. Fixed.</td></tr>
-            
-            <tr><td>L = 32 ratio collapses at and below λ<sub>c</sub> (1.9–3.0×).</td><td>Single seed: NUTS varies 8× between seeds at λ = 4.0. At λ<sub>c</sub> the low ratio is reproducible but metric-dependent.</td><td>3 seeds; added bulk and magnetization metrics. Resolved by equilibrated starts (burn-in artifact).</td></tr>
-            <tr><td>\(b_2\) noisy at λ<sub>c</sub>.</td><td>Hypothesis "k = 0 mode drives it" <b>ruled out</b>: bulk \(b_2\) is identical to all-modes \(b_2\).</td><td>Report the magnetization autocorrelation ESS alongside \(b_2\). \(b_2\) at λ<sub>c</sub> stays noisy (sd 4.3) even in equilibrium. Open.</td></tr>
-            <tr><td>Field level: θ efficiency <code>nan</code> or absurdly high in the smoke test.</td><td>First crossing of \(b^2\) by 2 numbers is luck-dominated.</td><td>Autocorrelation ESS for θ. Fixed.</td></tr>
-            <tr><td>Unadjusted MCLMC posterior biased on the Gaussian model (θ widths up to 2× too large; \(b^2_\theta\) 0.32–0.39).</td><td>Realized ⟨ΔE²⟩/d was 6–76× the tuning target. The tuner settles near the integrator's stability edge.</td><td>Post-tuning energy probe with 0.8× shrink: ⟨ΔE²⟩/d 6.6e-6, posterior matches exact. Fixed for this problem.</td></tr>
-            <tr><td>pmwd: one MCLMC chain at σ<sub>8</sub> = 0.998 (z = +2.96), surviving a tighter probe (z = +2.12).</td><td>The chain passes the 500-step probe but runs at 5.5e-4 during sampling. Rare large energy errors appear later.</td><td>Block-by-block energy monitoring during sampling, threshold 1e-4, discard and restart on failure. z = −0.07, −0.08. Fixed for this run.</td></tr>
-          </tbody>
-        </table></div>
-
         <h2 id="next">Open questions &amp; next steps</h2>
         <ul>
-          <li><b>Tuning cost.</b> MCLMC tuning dominates its total cost in my \(\phi^4\) setup. Test reusing tuned (ε, L) across chains and λ (annealing, as the paper does) to see whether the "incl. tuning" ratio moves from about 7× toward the paper's ≥ 40×.</li>
-          <li><b>L = 64.</b> This is the paper's headline lattice size. Its references would need roughly 10+ hours on this CPU, which is a job for a GPU or a cluster.</li>
-          <li><b>HMC baseline for \(\phi^4\)</b> with tuned trajectory length, since the paper compares against both NUTS and HMC.</li>
-          <li><b>Direct evidence for domain walls</b> in random-start chains below λ<sub>c</sub> (look at configurations and the relaxation of long-wavelength modes), rather than inferring it from efficiencies.</li>
-          <li><b>More seeds and data realizations</b> on the field-level problems. Every field-level number is from one realization with 4 chains. The residual adjusted-MCLMC offset (z ≈ ±1.4) and the max |z| = 2.37 across the power bins need repeats to tell chance from bias.</li>
-          <li><b>N-body forward model.</b> Run <code>benchmark_pmwd.py --model nbody --steps 10</code>, which is closer to Bayer et al. and more nonlinear, so stability problems in the energy error may be worse.</li>
-          <li><b>A principled bias control for unadjusted MCLMC.</b> The block monitor works but discards samples and is heuristic. Compare it with simply using a smaller energy-error target in the tuner, and measure the efficiency cost of each.</li>
+          <li><b>Tuning cost.</b> Reuse tuned (ε, L) across chains and λ, as Robnik &amp; Seljak do by annealing, to see whether the "incl. tuning" ratio moves from about 7× toward Robnik &amp; Seljak's ≥ 40×.</li>
+          <li><b>L = 64.</b> Robnik &amp; Seljak's headline lattice size needs roughly 10+ hours of references on this CPU, a job for a GPU or cluster.</li>
+          <li><b>More seeds and data realizations</b> at the field level, to tell chance from bias in the remaining small tensions.</li>
+          <li><b>N-body forward model,</b> closer to Bayer et al. and more nonlinear, where energy-error stability may be worse.</li>
+          <li><b>A principled bias control for unadjusted MCLMC:</b> compare the heuristic block monitor with a smaller energy-error target in the tuner, and measure the efficiency cost of each.</li>
         </ul>
       </article>
     </div>
   </main>
+
 
   <footer class="site-footer">
     <a href="index.html">← All COMP2026 projects</a> · Iris Reed · PHYS 7321 Computational Physics, Fall 2026
