@@ -32,8 +32,8 @@
     <div class="project-head">
       <div class="eyebrow">Project 1 · Statistics &amp; Monte Carlo</div>
       <h1>Microcanonical Langevin Monte Carlo vs NUTS</h1>
-      <p class="lede">How much faster is the Microcanonical Langevin Monte Carlo sampler (MCLMC) than NUTS per gradient evaluation, and when does it stay unbiased? I benchmarked BlackJAX's MCLMC against NumPyro's NUTS on 2D lattice \(\phi^4\) near its critical point, partly reproducing Robnik &amp; Seljak (arXiv:2303.18221), and then on a field-level cosmology problem: first a Gaussian model with an exact posterior, then a pmwd 2LPT forward model.</p>
-      <ul class="tags"><li>MCLMC</li><li>NUTS / HMC</li><li>Adjusted MCLMC</li><li>Lattice field theory</li><li>Field-level inference</li><li>Effective sample size</li><li>BlackJAX</li><li>NumPyro</li><li>pmwd</li><li>JAX</li></ul>
+      <p class="lede">How much faster is the Microcanonical Langevin Monte Carlo sampler (MCLMC) than NUTS per gradient evaluation, and when does it stay unbiased? I benchmarked BlackJAX's MCLMC against NumPyro's NUTS on 2D lattice \(\phi^4\) near its critical point, partly reproducing Robnik &amp; Seljak (arXiv:2303.18221), and then on a field-level cosmology problem: first a Gaussian model with an exact posterior, then a pmwd 2LPT forward model, and finally on a real CAMELS map, compared with my CNN.</p>
+      <ul class="tags"><li>MCLMC</li><li>NUTS / HMC</li><li>Adjusted MCLMC</li><li>Lattice field theory</li><li>Field-level inference</li><li>Effective sample size</li><li>BlackJAX</li><li>NumPyro</li><li>pmwd</li><li>CAMELS</li><li>JAX</li></ul>
       <div class="meta"><span>Seed session: 16 Oct 2026</span><span>Main work: 2026-12-13 to 2026-12-17</span><span>Code: <a href="https://github.com/irisgnr/COMP2026/tree/main/agentic/06_statistics">agentic/06_statistics</a></span></div>
     </div>
 
@@ -53,6 +53,7 @@
               <li><a href="#step-rs">4. Comparison with Robnik &amp; Seljak</a></li>
               <li><a href="#step-gauss">5. Field level: Gaussian bias and fix</a></li>
               <li><a href="#step-pmwd">6. Field level: pmwd 2LPT</a></li>
+              <li><a href="#step-camels">7. Field level on CAMELS vs CNN</a></li>
             </ol>
           </li>
           <li><a href="#next">Open questions</a></li>
@@ -74,6 +75,7 @@
             <li><b>Compared with Robnik &amp; Seljak (2023),</b> the shape agrees (flat in λ, MCLMC barely changes with L, NUTS degrades), but the size does not yet: about 7× at L = 32 here vs Robnik &amp; Seljak's 10–100× at L = 64 (sampling only) and ≥ 40× including tuning.</li>
             <li><b>Field level, Gaussian model with an exact posterior:</b> unadjusted MCLMC with default tuning was visibly biased (energy error 6–76× the tuning target). An explicit energy-error check after tuning removes the bias.</li>
             <li><b>Field level, pmwd 2LPT (16³, d = 4098):</b> with an energy check every block of steps during sampling, MCLMC agrees with NUTS on (Ω<sub>m</sub>, σ<sub>8</sub>) (z = −0.07, −0.08) and is about 4× more efficient on them, 6–7× on the field's power spectrum.</li>
+            <li><b>Field level on a CAMELS map (pmwd N-body, k &lt; 1 h/Mpc):</b> field-level MCLMC and a CNN trained on the same 23 Fourier modes agree closely (Ω<sub>m</sub> 0.374 ± 0.080 vs 0.381 ± 0.089; σ<sub>8</sub> 0.745 ± 0.106 vs 0.772 ± 0.111), and both are close to the prior: these scales hold little information.</li>
           </ul>
         </div>
 
@@ -111,6 +113,7 @@
         <dl class="setup">
           <dt>Software</dt><dd>JAX 0.11 (float64), BlackJAX 1.7.1 (<code>mclmc</code>, <code>adjusted_mclmc_dynamic</code>), NumPyro 0.22 (NUTS), pmwd, on a laptop CPU.</dd>
           <dt>\(\phi^4\)</dt><dd>L = 16 and 32, \(m^2 = -4\), λ ∈ {3.5, 4.0, 4.25, 4.5, 5.0, 6.0}. MCLMC: 8 chains × 20 000·(L/16) steps. NUTS: 8 chains × 5 000·(L/16) samples, 500 warmup. Reference: 16 long NUTS chains per λ. Starts either random or equilibrated (final states of the reference chains).</dd>
+          <dt>CAMELS</dt><dd>IllustrisTNG N-body total-matter maps (25 Mpc/h, 256², 5 Mpc/h slabs). Field level: pmwd N-body, 20³ particles, 5 PM steps, |k| &lt; 1 h/Mpc, transfer correction and model-error term calibrated on the 405 CV maps; 1 chain on a mock map and 2 chains on CV map 0, 10 000 steps each. CNN: the recipe of my CNN project (12 000 / 1 500 / 1 500 LH maps split by simulation), on the linear map cut at |k| &lt; 1.</dd>
           <dt>Field level</dt><dd>4 chains per sampler. MCLMC: 10 000 steps after tuning. NUTS: 2 000 samples after 500 warmup. Adjusted MCLMC at about the same gradient budget. Mock data from the same model (truth \(\Omega_m = 0.3\), \(\sigma_8 = 0.8\)).</dd>
         </dl>
 
@@ -210,6 +213,31 @@
             <div class="callout result"><span class="title">Result</span><p>With block-by-block energy monitoring, MCLMC agrees with NUTS on \((\Omega_m,\sigma_8)\) (z = −0.07, −0.08; sd ratios 0.99, 1.04) and is about 4× more efficient on the cosmological parameters and 6–7× on the field, including all tuning and discarded steps. Adjusted MCLMC, though unbiased, was no faster than NUTS here.</p></div>
             <div class="callout caveat"><span class="title">Caveat</span><p>This is one data realization with 4 chains, and small tensions remain (max |z| = 2.37 over the power bins; adjusted MCLMC at z ≈ ±1.4), so repeats are needed.</p></div>
           </section>
+
+          <section class="step" id="step-camels">
+            <h3>Field level on CAMELS maps vs my CNN</h3>
+            <p>To link this to my <a href="cnn.html">CNN project</a>, I ran field-level MCLMC on one real CAMELS IllustrisTNG N-body map (CV simulation 0, map 0: a 25 Mpc/h box projected through a 5 Mpc/h slab, true \(\Omega_m = 0.3\), \(\sigma_8 = 0.8\)) and compared it with CNNs that see the same scales. The forward model is the full 3D box (20³ initial modes plus θ, CAMELS's uniform priors) evolved with pmwd N-body (5 PM steps), projected over the slab, and compared on the 23 Fourier modes of the map with \(|k| &lt; 1\) h/Mpc, including the slab's mean density. A per-\(k\) correction calibrated on all 405 CV maps absorbs the remaining amplitude mismatch between pmwd and CAMELS (up to 26%), and an error term of 10% or 20% of the mode variance stands in for the model error. 2LPT was not usable here: projecting a thin slab mixes in nonlinear line-of-sight modes, and 2LPT underpredicted the projected amplitude by up to a factor of 3.4. MCLMC used the block-by-block energy check from above.</p>
+            <div class="callout why"><span class="title">Why a new CNN</span><p>My existing CNNs low-pass filter the <em>log</em> map, and the log mixes small-scale structure into the large-scale modes, so they see more than the field-level model. For a matched comparison I trained one more CNN, same recipe, on the linear density map cut sharply at \(|k| &lt; 1\) h/Mpc: exactly the 23 modes the field-level likelihood uses.</p></div>
+            <figure class="fig wide">
+              <a href="img/statistics/camels_kmax1_estimates.png"><img src="img/statistics/camels_kmax1_estimates.png" alt="Forest plot of Omega_m and sigma_8 estimates from field-level MCLMC and two CNNs for CAMELS CV map 0, with the mock-map result, truth line and prior band" loading="lazy"></a>
+              <figcaption><b>Figure 7.</b> Posterior mean ± sd for \(\Omega_m\) (left) and \(\sigma_8\) (right) at \(k &lt; 1\) h/Mpc. Top: field-level MCLMC on a mock map made by the model itself. Below: CAMELS CV map 0, field-level with a 10% error term (hollow, not converged) and a 20% error term, then the CNN on the same 23 modes and the CNN on the log map filtered at \(k &lt; 1\). Dashed line: truth. Gray band: the prior's ±1σ.</figcaption>
+            </figure>
+            <div class="table-wrap"><table>
+              <thead><tr><th>CV map 0 (truth 0.3, 0.8)</th><th class="num">Ω<sub>m</sub></th><th class="num">σ<sub>8</sub></th></tr></thead>
+              <tbody>
+                <tr><td><i>prior</i></td><td class="num">sd 0.115</td><td class="num">sd 0.115</td></tr>
+                <tr><td>field-level MCLMC, error 0.2</td><td class="num">0.374 ± 0.080</td><td class="num">0.745 ± 0.106</td></tr>
+                <tr><td>CNN, same 23 modes</td><td class="num">0.381 ± 0.089</td><td class="num">0.772 ± 0.111</td></tr>
+                <tr><td>CNN, log map at k &lt; 1</td><td class="num">0.342 ± 0.091</td><td class="num">0.709 ± 0.091</td></tr>
+              </tbody>
+            </table></div>
+            <figure class="fig">
+              <a href="img/statistics/camels_kmax1_slab.png"><img src="img/statistics/camels_kmax1_slab.png" alt="Scatter of the matched CNN's predicted Omega_m against slab density for 405 CAMELS CV maps, with CV map 0 and the field-level result highlighted" loading="lazy"></a>
+              <figcaption><b>Figure 8.</b> The matched CNN's predicted \(\Omega_m\) against each map's slab density (relative to the cosmic mean) for all 405 CV maps, which share the true cosmology. CV map 0 is 39% overdense, and both methods read that as a higher \(\Omega_m\) (field-level: blue, ±1 sd).</figcaption>
+            </figure>
+            <div class="callout result"><span class="title">Result</span><p>Given the same 23 modes, field-level MCLMC and the CNN agree on this map to about 0.1σ in their centres and 10% in their widths. On the mock map the field-level pipeline recovers the truth, but its posterior is almost as wide as the prior (0.11 vs 0.115): at \(k &lt; 1\) a 25 Mpc/h map holds very little information, and the slab's mean density, which scatters by ±41% between slabs, dominates the \(\Omega_m\) estimate (correlation 0.84 with the CNN's prediction). Over the test set the matched CNN reaches RMSE 0.072 (Ω<sub>m</sub>) and 0.095 (σ<sub>8</sub>); the log-filter CNN does slightly better on σ<sub>8</sub> (0.084), the small extra information the log lets in.</p></div>
+            <div class="callout caveat"><span class="title">Caveat</span><p>This is one map. Sampling the real map was much harder than the mock (step size 1–3 vs 65, autocorrelation times of a few hundred steps, so only about 25–40 effective samples per chain); loosening the error term from 10% to 20% helped but did not remove it, so the model mismatch is only part of the cause. Each map took about 2 hours on my laptop, which rules out a many-map coverage test here. Whether field-level inference beats the CNN where the CNN is strong (\(k \lesssim 2\)–4) needs 40³ or more particles and a GPU.</p></div>
+          </section>
         </div>
 
         <h2 id="next">Open questions &amp; next steps</h2>
@@ -217,6 +245,7 @@
           <li><b>Tuning cost.</b> Reuse tuned (ε, L) across chains and λ, as Robnik &amp; Seljak do by annealing, to see whether the "incl. tuning" ratio moves from about 7× toward Robnik &amp; Seljak's ≥ 40×.</li>
           <li><b>L = 64.</b> Robnik &amp; Seljak's headline lattice size needs roughly 10+ hours of references on this CPU, a job for a GPU or cluster.</li>
           <li><b>More seeds and data realizations</b> at the field level, to tell chance from bias in the remaining small tensions.</li>
+          <li><b>CAMELS at smaller scales.</b> Field-level vs CNN at k ≲ 2–4 h/Mpc, over many maps (coverage and posterior widths), where the CNN extracts real information. This needs a GPU.</li>
           <li><b>N-body forward model,</b> closer to Bayer et al. and more nonlinear, where energy-error stability may be worse.</li>
           <li><b>A principled bias control for unadjusted MCLMC:</b> compare the heuristic block monitor with a smaller energy-error target in the tuner, and measure the efficiency cost of each.</li>
         </ul>

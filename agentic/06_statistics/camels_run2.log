@@ -1,3 +1,29 @@
 ### CV simulation 0, eps 0.2 (20:05)
 box 25.0 Mpc/h, 20^3 modes (1.250 Mpc/h cells, slab 4 cells), nbody; 23 2D modes with |k| < 1.0 h/Mpc; eps = 0.2  [8s setup]
 CV simulation 0, map 0 (truth Omega_m = 0.3, sigma_8 = 0.8)
+  chain 0: eps 2.628, L 90.8, <dE^2>/d 1.9e-07, shrinks 1; Om 0.369 +- 0.084, s8 0.742 +- 0.106; tau 185, 231; grads 20000 + 9000  [2949s]
+  chain 1: eps 2.109, L 89.4, <dE^2>/d 7.0e-08, shrinks 4; Om 0.379 +- 0.076, s8 0.748 +- 0.105; tau 223, 340; grads 20000 + 18000  [4528s]
+  pooled: Om 0.3740 +- 0.0804, s8 0.7449 +- 0.1059
+### CNN sharp linear k_max = 1 (22:10)
+LH maps (15000, 256, 256), params (1000, 6) (only Omega_m and sigma_8 matter for N-body)
+split OK: 12000 train / 1500 val / 1500 test maps, every simulation in exactly one set
+log10(map) mean 9.066, std 0.497
+prepared CNN inputs (12000, 1, 128, 128) etc. in 52s
+sharp linear-density filter: 45 Fourier modes with |k| < 1 h/Mpc (full plane, incl. k = 0)
+standardized with training mean 0.3971, std 0.8520
+  training cosmo_cnn_kmax1_lin.pt: 761,436 parameters, 10 epochs
+  epoch  1 | train -0.210 | val -0.640 | 202s  *best
+  epoch  2 | train -0.775 | val -0.712 | 209s  *best
+  epoch  3 | train -0.900 | val -1.020 | 169s  *best
+  epoch  4 | train -0.971 | val -1.025 | 169s  *best
+  epoch  5 | train -0.987 | val -1.050 | 112s  *best
+  epoch  6 | train -1.014 | val -1.042 | 131s
+  epoch  7 | train -1.018 | val -1.039 | 111s
+  epoch  8 | train -1.045 | val -0.994 | 118s
+  epoch  9 | train -1.052 | val -1.094 | 116s  *best
+  epoch 10 | train -1.057 | val -1.090 | 118s
+test set: RMSE Om 0.0721  s8 0.0951 | truth within 1 sigma 75% 70% | mean predicted sigma Om 0.0826 s8 0.1004
+CV set (405 maps at Om = 0.3, s8 = 0.8): mean prediction Om 0.3158 s8 0.7967 | scatter Om 0.0550 s8 0.0560 | mean predicted sigma Om 0.0891 s8 0.1015
+CV simulation 0, map 0: Om 0.381 +- 0.089, s8 0.772 +- 0.111
+saved cnn_kmax1_lin_predictions.npz
+### done (22:38)
